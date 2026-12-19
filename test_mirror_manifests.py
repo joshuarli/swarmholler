@@ -5,26 +5,16 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
-from typing import TypedDict
 from unittest.mock import patch
 
 import archive_map
 import mirror_manifests as mirror
+from gather_manifests import ManifestRecord
 from test_archive_map import BencodeValue, bencode
 
 
-class ReleaseFixture(TypedDict):
-    btih: str
-    display_name: str
-    group_name: str
-    obsolete: bool
-    is_metadata: bool
-    torrent_size: int
-    url: str
-
-
-def release(key: str, group: str = "books", obsolete: bool = False) -> ReleaseFixture:
-    return ReleaseFixture(
+def release(key: str, group: str = "books", obsolete: bool = False) -> ManifestRecord:
+    return ManifestRecord(
         btih=key,
         display_name=key + ".torrent",
         group_name=group,

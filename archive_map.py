@@ -14,8 +14,10 @@ import re
 import sqlite3
 import subprocess
 import sys
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import closing
 from pathlib import Path
+from typing import TypedDict
 
 DB = Path(__file__).resolve().with_name("archive_map.db")
 HASH = re.compile(rb"(?<![0-9a-f])([0-9a-f]{32})(?![0-9a-f])", re.IGNORECASE)
@@ -23,7 +25,22 @@ FILE = re.compile(rb"^ *([0-9]+)\|\./(.+)$")
 SIZE = re.compile(rb"^ *\|[^\r\n]*\(([0-9,]+)\)$")
 
 
-def entries(path, btih):
+ReleaseKey = str | tuple[str, str]
+ReleaseRef = tuple[str, str, str, str]
+
+
+class FileHit(TypedDict):
+    btih: str
+    name: str
+    index: int
+    size: int
+    md5: str
+    group_name: str
+    url: str
+    extension: str
+
+
+def entries(path: Path, btih: str) -> Iterator[tuple[int, int, str, str]]:
     """Stream aria2's own one-based selection order. Consume through EOF."""
     with subprocess.Popen(
         ["aria2c", "--no-conf", "--show-files=true", str(path.resolve())],
@@ -31,9 +48,11 @@ def entries(path, btih):
         stdout=subprocess.PIPE,
     ) as proc:
         try:
+            stream = proc.stdout
+            assert stream is not None  # subprocess.PIPE supplies the stream.
             seen = False
             index = 0
-            for raw in proc.stdout:
+            for raw in stream:
                 line = raw.rstrip(b"\r\n")
                 if line.startswith(b"Info Hash: "):
                     if seen or line[11:].lower() != btih.encode():
@@ -46,7 +65,7 @@ def entries(path, btih):
                 index += 1
                 if not seen or int(match[1]) != index:
                     raise ValueError("Invalid torrent file order")
-                size = SIZE.fullmatch(next(proc.stdout, b"").rstrip(b"\r\n"))
+                size = SIZE.fullmatch(next(stream, b"").rstrip(b"\r\n"))
                 if not size:
                     raise ValueError("Missing torrent file length")
                 name = match[2].rsplit(b"/", 1)[-1]
@@ -54,11 +73,13 @@ def entries(path, btih):
                 if len(candidates) != 1:
                     continue
                 ext = re.search(rb"[.]([a-zA-Z0-9]{1,12})$", name)
+                digest = candidates[0]
+                assert isinstance(digest, bytes)  # A single bytes capture.
                 yield (
                     index,
                     int(size[1].replace(b",", b"")),
-                    candidates[0].decode().lower(),
-                    ext[1].decode().lower() if ext else "",
+                    bytes(digest).decode().lower(),
+                    bytes(ext.group(1)).decode().lower() if ext else "",
                 )
             if proc.wait() or not seen or not index:
                 raise ValueError("Incomplete torrent listing")
@@ -67,9 +88,12 @@ def entries(path, btih):
                 proc.kill()
 
 
-def select(path, hit):
+def select(path: Path, hit: Mapping[str, object]) -> tuple[int, int]:
+    btih = hit["btih"]
+    if not isinstance(btih, str):
+        raise ValueError("Invalid selected infohash")
     found = None
-    for idx, size, digest, _ in entries(path, hit["btih"]):
+    for idx, size, digest, _ in entries(path, btih):
         if (idx, size, digest) == (hit["index"], hit["size"], hit["md5"]):
             found = (idx, size)
     if not found:
@@ -77,13 +101,17 @@ def select(path, hit):
     return found
 
 
-def lookup(md5):
+def lookup(md5: str) -> list[FileHit]:
     if not DB.is_file() or not re.fullmatch("[a-fA-F0-9]{32}", md5):
         return []
     with closing(sqlite3.connect(DB.as_uri() + "?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
         return [
-            dict(row)
+            FileHit(
+                btih=row["btih"], name=row["name"], index=row["index"],
+                size=row["size"], md5=row["md5"], group_name=row["group_name"],
+                url=row["url"], extension=row["extension"],
+            )
             for row in db.execute(
                 """
             select btih,name,idx as "index",size,lower(hex(md5)) as md5,group_name,url,extension
@@ -95,25 +123,40 @@ def lookup(md5):
         ]
 
 
-def inventory(path):
-    mapping = {}
-    for r in json.loads(path.read_bytes()):
-        h = r["btih"].lower()
+def inventory(path: Path) -> dict[ReleaseKey, ReleaseRef | None]:
+    mapping: dict[ReleaseKey, ReleaseRef | None] = {}
+    rows: object = json.loads(path.read_bytes())
+    if not isinstance(rows, list):
+        raise ValueError("Expected an inventory array")
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("Expected an inventory record")
+        fields = {k: v for k, v in row.items() if isinstance(k, str)}
+        btih = fields["btih"]
+        name = fields["display_name"]
+        group = fields["group_name"]
+        url = fields["url"]
+        if not (
+            isinstance(btih, str) and isinstance(name, str)
+            and isinstance(group, str) and isinstance(url, str)
+        ):
+            raise ValueError("Expected string inventory fields")
+        h = btih.lower()
         if not re.fullmatch("[0-9a-f]{40}", h):
             raise ValueError("Bad inventory infohash")
         for key in (
-            r["display_name"],
+            name,
             h + ".torrent",
-            r["url"].split("/torrents/")[-1],
-            (r["group_name"], r["display_name"]),
+            url.split("/torrents/")[-1],
+            (group, name),
         ):
-            ref = (h, r["display_name"], r["group_name"], r["url"])
+            ref = (h, name, group, url)
             if mapping.setdefault(key, ref) != ref:
                 mapping[key] = None
     return mapping
 
 
-def add(db, path, ref):
+def add(db: sqlite3.Connection, path: Path, ref: ReleaseRef) -> int | None:
     if db.execute("select 1 from releases where btih=?", ref[:1]).fetchone():
         return None
     with db:
@@ -127,7 +170,7 @@ def add(db, path, ref):
         return db.executemany("insert into files values(?,?,?,?,?)", rows).rowcount
 
 
-def build(source, paths):
+def build(source: Path, paths: Iterable[Path]) -> int:
     names = inventory(source)
     errors = 0
     with closing(sqlite3.connect(DB, timeout=30)) as db:

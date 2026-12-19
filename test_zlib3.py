@@ -42,7 +42,9 @@ class ZlibTest(unittest.TestCase):
         self.assertEqual(row["md5_reported"], "ab" * 16)
         self.assertEqual(row["source_id"], "zlib3:123")
         self.assertEqual(row["isbns"], ["01234"])
-        for query in ("AB" * 16, row["source_id"], row["aacid"]):
+        source_id, aacid = row["source_id"], row["aacid"]
+        assert isinstance(source_id, str) and isinstance(aacid, str)
+        for query in ("AB" * 16, source_id, aacid):
             self.assertEqual(zlib3.search(query), [row])
 
     def test_limits(self):
