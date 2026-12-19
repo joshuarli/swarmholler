@@ -1,3 +1,4 @@
+import errno
 import gzip
 import hashlib
 import io
@@ -276,3 +277,53 @@ class NativeTest(unittest.TestCase):
             aa.import_stream(ForbiddenRead(), name, expected_sha256="1"*64, max_db_bytes=2**20,
                              min_free_bytes=10**15)
         self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_stream_checks_every_gzip_member_and_padding_to_eof(self):
+        name = "aarecords__9.json.gz"
+        first = gzip.compress((json.dumps(self.sample) + "\n").encode())
+        self.sample["_id"] = "md5:" + "d"*32
+        second = gzip.compress((json.dumps(self.sample) + "\n").encode())
+        payload = first + second + b"\0"*32
+        cap = 1024**2
+        with self.assertRaisesRegex(ValueError, "SHA-256 does not match"):
+            aa.import_stream(io.BytesIO(payload), name,
+                             expected_sha256=hashlib.sha256(first).hexdigest(), max_db_bytes=cap)
+        self.assertEqual(list(self.root.iterdir()), [])
+        bad_trailer = first + second[:-8] + bytes([second[-8] ^ 1]) + second[-7:]
+        with self.assertRaises(gzip.BadGzipFile):
+            aa.import_stream(io.BytesIO(bad_trailer), name,
+                             expected_sha256=hashlib.sha256(bad_trailer).hexdigest(), max_db_bytes=cap)
+        self.assertEqual(list(self.root.iterdir()), [])
+
+        class ForwardOnly(io.BytesIO):
+            saw_eof = False
+
+            def read(self, size):
+                if size < 0:
+                    raise AssertionError("negative reads would materialize the input")
+                result = super().read(size)
+                if not result and size > 0:
+                    self.saw_eof = True
+                return result
+
+            def seek(self, *args):
+                raise AssertionError("gzip stream must not seek")
+
+        source = ForwardOnly(payload)
+        self.assertEqual(aa.import_stream(source, name,
+                                         expected_sha256=hashlib.sha256(payload).hexdigest(),
+                                         max_db_bytes=cap), 2)
+        self.assertTrue(source.saw_eof)
+        self.assertEqual(source.tell(), len(payload))
+        self.assertEqual(len(aa.search("Algebra")), 2)
+
+    def test_stream_ignores_unpublished_stage_on_enospc(self):
+        good = gzip.compress((json.dumps(self.sample) + "\n").encode())
+        digest = hashlib.sha256(good).hexdigest()
+        name = "aarecords__9.json.gz"
+        with patch.object(aa.os, "link", side_effect=OSError(errno.ENOSPC, "injected disk exhaustion")):
+            with self.assertRaises(OSError) as failed:
+                aa.import_stream(io.BytesIO(good), name, expected_sha256=digest, max_db_bytes=2**20)
+        self.assertEqual(failed.exception.errno, errno.ENOSPC)
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.assertEqual(aa.import_stream(io.BytesIO(good), name, expected_sha256=digest, max_db_bytes=2**20), 1)

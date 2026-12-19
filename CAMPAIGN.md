@@ -15,6 +15,11 @@ Make the largest practical local catalog fit on a laptop with very limited free 
 - P1's local shard path has bounded record reads, an opt-in SQLite
   database-byte cap/free reserve, a checksum gate and no-copy publication
   with idempotent completed retries. The compressed input is preserved.
+  The independently checksummed stdin path also imports forward-only gzip
+  without staging any input file (qualified at one million synthetic rows).
+- A P3 display-block spike demonstrated a potential 43–51% size reduction
+  by component accounting, with material isolated display-read overhead.
+  No replacement backend or full search result claimed.
 - Still open: a pinned lawfully redistributable sample, representative
   10M and macOS/APFS tests, true cold-disk and whole-filesystem limits,
   restartable in-progress segments, cross-shard format optimization and

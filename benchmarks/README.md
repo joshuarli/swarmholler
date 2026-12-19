@@ -86,7 +86,7 @@ volume afterward. JSONL records over 16 MiB (or the chosen limit) are
 rejected. Small JSON arrays are accepted under that same bound for the whole
 array. No alternate unbounded decoder is used. A local compressed source
 still has to be available in full before import. This change introduces
-no download overlap controls, transport streaming or source deletion.
+no download overlap controls, network transport changes or source deletion.
 
 Publication links a checked, flushed temporary database without copying
 or replacing an existing one, then flushes the directory. On retry, an
@@ -111,3 +111,62 @@ Next: measure authorized realistic input distributions, qualify 10M under
 a real disk quota and native macOS, finish source/workspace accounting and
 verified import/resume policy, and explore a properly size-accounted compact
 read-only layout. The final bulk download is still not authorized.
+
+## Zero-input-staging result
+
+For an authorized gzip stream with an independently known compressed SHA-256
+and a safe local SQLite budget, use:
+
+    producer | python3 native_aa.py import-stream aarecords__0.json.gz \
+      --database /path/to/native_aa.db --sha256 EXACT_HASH --max-db-bytes SAFE_INTEGER_LIMIT
+
+Here producer is a caller-supplied input stream, not a built-in downloader.
+The reader checks gzip CRC and consumes all compressed bytes (including
+concatenated members and padding) to EOF before the verified SHA-256 and
+SQLite/FTS checks can authorize publication. A wrong digest, corrupt
+trailer, truncated stream, budget-triggered SQLite FULL or injected ENOSPC
+at publication leaves no new catalog. No actual filesystem was filled.
+If the expected digest already exists, the command returns 0 without
+reading stdin; check status before restarting an external producer if its
+early pipe exit matters. Mid-shard interruption still requires replaying
+that shard, not restarting the entire catalog. This is stdin only, not
+streaming or modifying any remote retrieval pathway.
+
+The real CLI admitted the same 995,260 records from the one-million-row
+generated gzip and hit all query goldens, without a compressed input file
+on disk. Installed SQLite size was **240,279,552 B**, sampled peak
+**240,283,648 B**, versus a **73,342,976 B** compressed fixture allocation
+for the staged test. The pipeline's observed 51.21 s includes generation
+and compression on the synthetic producer side, unlike the standalone
+ingest timings above. These byte counts are a fixture result, not a
+full-corpus savings promise or a matching-fs timing comparison. Evidence:
+[stream and display-spike receipts](stream-and-display.json).
+
+Reproduce stream qualification on that exact synthetic reference:
+
+    python3 -B bench_stream.py --reference /tmp/swarm-1m.json \
+      --source-revision "$(git rev-parse HEAD)" --workspace /path/to/test-filesystem \
+      --output /tmp/swarm-stream-1m.json
+
+The reference must come from the same generator and compatible Python/zlib
+compression implementation; any differing compressed bytes are refused.
+
+## Display-block spike, not a backend
+
+On 248,815 accepted synthetic rows, zlib block compression of the item
+display fields plus a 12-byte per-block offset table used 10.26–14.75 MB
+versus 40.80 MB of SQLite item-table pages. Retaining the existing index
+and identifier allocations in the estimate gives **29.56–34.05 MB** versus
+60.09 MB installed, or **43–51%** lower by component accounting. A
+**64-row** block is the next prototype candidate: 32.31 MB illustrative
+total and 0.30 ms sampled p95 random display decode. Each variant compared
+512 actual reconstructed display rows to SQLite; these isolated reads
+were about 9–33x slower than the SQLite comparator, and timings were not
+isolated from other host workload. No full backend, query/ranking parity,
+file validation policy, corruption handling or combined top-k latency is
+proven. No schema changes or production adoption. Test grouped top-k
+decodes and a byte-addressable row payload against representative data
+before treating the estimate as a built search index.
+
+    PYTHONPATH=. python3 -B benchmarks/display-block-spike.py \
+      --workspace /path/to/test-filesystem --output /tmp/swarm-display.json
