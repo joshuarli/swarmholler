@@ -1,6 +1,7 @@
 """Measure the offline native shard path with deterministic synthetic metadata."""
 import argparse
 from collections import Counter
+from collections.abc import Iterator, Sequence
 from contextlib import closing
 import gzip
 import hashlib
@@ -16,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from typing import TypedDict
 
 import native_aa
 
@@ -39,7 +41,7 @@ ANCHORS = (
     ("雪 解氷 自然", "佐藤 美紀", "2019", []),
     ("Écologie du rivage", "Leïla Morin", "1997", []),
 )
-def rid(key):
+def rid(key: int) -> str:
     # Uniformly distributed 16-byte binary keys approximate catalog hashes.
     return hashlib.blake2s(f"swarm-bench-v1:{key}".encode(), digest_size=16).hexdigest()
 
@@ -56,7 +58,27 @@ GOLDEN = (
 )
 
 
-def fixture_rows(count):
+class SyntheticFile(TypedDict):
+    title_best: str
+    author_best: str
+    year_best: str | None
+    most_likely_language_codes: list[str]
+    extension_best: str | None
+    content_type_best: str
+    filesize_best: int | None
+    identifiers_unified: dict[str, list[str]]
+
+
+class SyntheticSource(TypedDict):
+    file_unified_data: SyntheticFile
+
+
+class SyntheticRecord(TypedDict):
+    _id: str
+    _source: SyntheticSource
+
+
+def fixture_rows(count: int) -> Iterator[SyntheticRecord]:
     """Generate a strict prefix-stable stream, with deterministic duplicate IDs."""
     rng = random.Random(SEED)
     for index in range(count):
@@ -89,7 +111,7 @@ def fixture_rows(count):
                 doi.append("10.5555/swarm-shared")
             if 0 < index % 211 < 2 and index > len(ANCHORS) + 1:
                 key = index
-        data = {
+        data: SyntheticFile = {
             "title_best": title, "author_best": author, "year_best": year,
             "most_likely_language_codes": [lang] if index % 7 else [lang, "eng"],
             "extension_best": ("pdf", "epub", "djvu", None)[index % 4],
@@ -100,11 +122,11 @@ def fixture_rows(count):
         yield {"_id": "md5:" + rid(key), "_source": {"file_unified_data": data}}
 
 
-def write_fixture(path, count, max_bytes=None):
+def write_fixture(path: Path, count: int, max_bytes: int | None = None) -> dict[str, object]:
     if count < len(ANCHORS) + 1:
         raise ValueError("fixture needs the golden rows and their duplicate")
-    totals = Counter()
-    languages = Counter()
+    totals: Counter[str] = Counter()
+    languages: Counter[str] = Counter()
     sample_authors = set()
     hashes = hashlib.sha256()
     # Raw uncompressed records are never written to disk.
@@ -133,7 +155,7 @@ def write_fixture(path, count, max_bytes=None):
                 distinct_authors_in_first_10k=len(sample_authors))
 
 
-def allocations(root):
+def allocations(root: Path) -> tuple[int, int]:
     logical, allocated, seen = 0, 0, set()
     for path in root.rglob("*"):
         try:
@@ -149,10 +171,10 @@ def allocations(root):
     return logical, allocated
 
 
-def database_stats(path):
+def database_stats(path: Path) -> dict[str, object]:
     stat = path.stat()
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
-        counts = dict(db.execute("SELECT 'records', count(*) FROM items UNION ALL SELECT 'doi_entries', count(*) FROM dois"))
+        counts: dict[str, object] = dict(db.execute("SELECT 'records', count(*) FROM items UNION ALL SELECT 'doi_entries', count(*) FROM dois"))
         counts.update(
             page_count=db.execute("PRAGMA page_count").fetchone()[0],
             page_size=db.execute("PRAGMA page_size").fetchone()[0],
@@ -169,7 +191,7 @@ def database_stats(path):
     return dict(counts, logical_bytes=stat.st_size, allocated_bytes=stat.st_blocks * 512)
 
 
-def child_ingest(workspace):
+def child_ingest(workspace: Path) -> dict[str, int | float | None]:
     native_aa.DB = workspace / "native_aa.db"
     usage = resource.getrusage(resource.RUSAGE_SELF)
     start = time.perf_counter()
@@ -185,7 +207,7 @@ def child_ingest(workspace):
                 linux_process_write_bytes=int(io["write_bytes"]) if "write_bytes" in io else None)
 
 
-def sample_import(workspace, budget):
+def sample_import(workspace: Path, budget: int):
     start = time.perf_counter()
     current = allocations(workspace)
     peak = list(current)
@@ -221,7 +243,7 @@ def sample_import(workspace, budget):
                 rows_per_second=metrics["records"]/metrics["elapsed_s"])
 
 
-def query(workspace, repeats, count):
+def query(workspace: Path, repeats: int, count: int) -> dict[str, object]:
     native_aa.DB = workspace / "native_aa.db"
     expected_broad, seen = [], set()
     for raw in fixture_rows(count):
@@ -251,10 +273,13 @@ def query(workspace, repeats, count):
     if len(page) != 1 or page[0]["md5"] != rid(2):
         raise ValueError("pagination changed the expected edition")
     for row in native_aa.search(q="quartz zephyr"):
-        if row["title"].startswith("Conflicting"):
+        name = row["title"]
+        if not isinstance(name, str):
+            raise ValueError("benchmark hit lacks a text title")
+        if name.startswith("Conflicting"):
             raise ValueError("duplicate record replaced the first edition")
     timings.sort()
-    def percentile(p):
+    def percentile(p: int) -> int:
         index = (len(timings)*p+99)//100-1
         return timings[index]
     return dict(cases=observed, warm_samples=len(timings),
@@ -262,7 +287,7 @@ def query(workspace, repeats, count):
                 cache_note="First pass after import, OS cache unflushed. Warm repetitions reopen normal read-only SQLite connections.")
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> None:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == "_ingest":
         _, workspace, receipt = argv
@@ -298,7 +323,10 @@ def main(argv=None):
         db = database_stats(workspace / "native_aa.db")
         if db["records"] != build["records"] or db["inventory"] != (fixture_stats["gzip_sha256"], fixture.name, db["records"]):
             raise ValueError("inventory digest or record count did not reconcile")
-        db["allocated_bytes_per_record"] = db["allocated_bytes"] / db["records"]
+        allocated, records = db["allocated_bytes"], db["records"]
+        if not isinstance(allocated, int) or not isinstance(records, int):
+            raise ValueError("benchmark database counts are not integers")
+        db["allocated_bytes_per_record"] = allocated / records
         q = query(workspace, args.repeats, args.rows)
         result = dict(schema=1, source_revision=args.source_revision, platform=platform.platform(),
                       python=sys.version, sqlite=sqlite3.sqlite_version,

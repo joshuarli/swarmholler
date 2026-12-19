@@ -49,13 +49,15 @@ resolve dependencies or install tools while running checks.
   Buildlib 0.15.0 were restored from verified lock entries. The offline
   Buildlib test profile passed: 64 discovered, 48 passed, 16 optional
   skips. An older Python 3.13.5 / SQLite 3.46.1 check passed the same suite.
-- **Scope of the strict gates:** Ruff and ty pass for the changed compact
-  benchmark and offline-runner files. The whole-repository dev profile is
-  **not yet green**: 442 Ruff findings, predominantly missing annotations,
-  and 45 ty diagnostics, including unresolved legacy optional dependencies
-  and untyped process/SQLite boundaries. There is no blanket allowlist,
-  ignored diagnostic, skip, or alternate weakened checker for this debt.
-  Qualify optional providers and fix source boundaries instead.
+- **Scope of the strict gates:** Exact pinned checks reduced the original
+  442 Ruff findings and 45 ty diagnostics to 336 and 35. The native ingest
+  and offline benchmark checkpoints retained all 48 active tests and 16
+  existing optional skips. A separate matched 10k synthetic staged/stream
+  test reconciled catalog counts and digest with no compressed staging
+  in the streamed arm. The whole-repository dev profile is still
+  **not green**: remaining findings include missing legacy annotations,
+  unresolved optional dependencies and untyped process/SQLite boundaries.
+  No suppressions, exclusions or alternate weaker gates were added.
 - The unchanged starter workflow still uses DuckDB 2.0.1 separately.
   The owned package endpoint returned HTTP 503 during optional-wheel
   admission; the starter, libtorrent and optional accelerated importer

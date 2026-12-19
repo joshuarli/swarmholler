@@ -15,13 +15,13 @@ import zlib
 import bench_native as bench
 
 
-def produce(rows):
+def produce(rows: int) -> None:
     with gzip.GzipFile(filename="", fileobj=sys.stdout.buffer, mode="wb", mtime=0, compresslevel=3) as stream:
         for row in bench.fixture_rows(rows):
             stream.write((json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode())
 
 
-def run(args, reference):
+def run(args: argparse.Namespace, reference):
     root = args.workspace.resolve(strict=True)
     if shutil.disk_usage(root).free < args.max_db_bytes:
         raise ValueError("workspace has less free space than the database budget")
@@ -40,8 +40,11 @@ def run(args, reference):
                     "--sha256", digest, "--max-db-bytes", str(args.max_db_bytes)]
         with subprocess.Popen([sys.executable, "-B", str(Path(__file__).resolve()), "_produce", str(rows)],
                               stdout=subprocess.PIPE) as producer:
-            with subprocess.Popen(consumer, stdin=producer.stdout, stdout=subprocess.PIPE, text=True) as importer:
-                producer.stdout.close()
+            pipe = producer.stdout
+            if pipe is None:
+                raise RuntimeError("Missing synthetic producer pipe")
+            with subprocess.Popen(consumer, stdin=pipe, stdout=subprocess.PIPE, text=True) as importer:
+                pipe.close()
                 try:
                     while True:
                         logical, allocated = bench.allocations(folder)
@@ -65,7 +68,9 @@ def run(args, reference):
         if list(folder.iterdir()) != [db]:
             raise ValueError("unexpected file staged during streaming publication")
         database = bench.database_stats(db)
-        if database["records"] != reference["database"]["records"] or database["inventory"][0] != digest:
+        inventory = database["inventory"]
+        if (database["records"] != reference["database"]["records"]
+                or not isinstance(inventory, tuple) or not inventory or inventory[0] != digest):
             raise ValueError("streamed database does not reconcile to reference rows/digest")
         elapsed = time.perf_counter()-started
         hits = bench.query(folder, args.repeats, rows)
@@ -80,7 +85,7 @@ def run(args, reference):
         )
 
 
-def main():
+def main() -> None:
     if len(sys.argv) == 3 and sys.argv[1] == "_produce":
         produce(int(sys.argv[2]))
         return
