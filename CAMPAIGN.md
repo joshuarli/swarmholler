@@ -1,0 +1,94 @@
+# Campaign: Swarmholler Density
+
+Status: proposed / ready to execute. No performance target below is a measured result unless explicitly labelled baseline. Scope: a compact, offline bibliographic catalog and search engine for lawfully usable metadata, with open/public-domain and synthetic benchmark fixtures. This is not a full-text archive, content acquisition campaign, or retrieval/transport rewrite.
+
+## Mission
+
+Make the largest practical local catalog fit on a laptop with very limited free disk, without mandatory cloud services or dependence on a large staging disk. Optimize peak allocated bytes, installed bytes, ingest throughput, search quality, latency and RSS together. Prefer small, portable and independently verifiable artifacts. macOS arm64 is the primary qualification platform; Linux x86_64/arm64 is secondary. Keep the Python/SQLite baseline until a measured alternative earns its complexity.
+
+## Baseline and hypotheses
+
+- README/GUIDE report 11,861,671 starter records, 1.71 GiB installed (~155 bytes/record), 4.5 GB input and ~11 GiB free during construction. This is a reported upstream result, not a newly reproduced measurement.
+- GUIDE reports 24 native search-export shards totalling ~260 GB compressed; this is input size, not measured final database size. The larger metadata-only family is distinct. Do not conflate source rows, unique records, editions or works.
+- build.py retains input files, creates books plus external-content FTS5 and hash index. native_aa.py already uses binary keys, external-content FTS5 detail=column/columnsize=0, a release dictionary, optional isal/orjson, immutable shard publication. It stores textual title/author/language/type/year, JSON fields and secondary DOI indexes; row-wise insertion and per-shard dictionaries are candidates to profile, not assumed bottlenecks.
+- aa_sync.py currently retains compressed inputs, overlaps a transfer with a build, and uses fixed 15 GiB headroom plus extra allowance. Peak usage must include all inputs, outputs, temporary files, sidecars and concurrent jobs. Existing inputs may serve independent features; never delete user-owned inputs automatically.
+- federation.py merges across catalogs and slices results; query fanout and deep offsets need profiling as shard count grows. aa_dois.py already has compressed blocks: inspect the reusable pattern before inventing a new codec.
+
+## Budgets and gates
+
+All sizes below use GiB (2^30 bytes); bytes/row use actual allocated artifact bytes including search indexes, dictionaries, manifests and required sidecars. Measure logical bytes too, but do not count sparse files or APFS clones as free compression.
+
+| Metric | First gate | Ambitious gate |
+|---|---:|---:|
+| Starter installed (same records and field contract) | <= 1.25 GiB | <= 0.85 GiB |
+| Starter build peak extra disk beyond initial state | <= 5 GiB | <= 2.5 GiB with streamable input |
+| Large-catalog core bytes per accepted source row, all required indexes | <= 100 B | <= 60 B |
+| Large-catalog core installed budget | <= 30 GiB | <= 15 GiB, conditional on measured cardinality |
+| Temporary storage beyond installed/actively building output | <= 4 GiB for streamable inputs | <= 1 GiB |
+| Peak RSS, ingest | <= 1 GiB | <= 512 MiB |
+| Peak RSS, single search process | <= 512 MiB | <= 256 MiB |
+| Warm interactive query p95, top 20 | <= 100 ms | <= 30 ms |
+| Cold interactive query p95, top 20 | <= 500 ms | <= 200 ms |
+| End-to-end build throughput, same host/fixture | >= 1.5x baseline | >= 3x baseline |
+
+These are engineering objectives, not promises. At 300 million accepted rows, 100 B/row is ~28 GiB and 60 B/row is ~17 GiB before optional metadata; the 15 GiB goal would need <= 54 B/row or fewer distinct rows. Report size separately for books and papers and all retained optional fields. If a source cannot be streamed, its largest required complete input is a hard additional bound; refuse an impossible budget up front rather than imply success. Never silently drop records or change search semantics to win a benchmark. A separately labelled lean profile may omit optional fields; preserve the baseline profile and quantify every omission.
+
+## P0 — Establish a trustworthy measurement loop
+
+- [ ] Pin baseline commit, SQLite/Python versions, hardware, filesystem and input manifests. Add deterministic synthetic fixtures (10k/1m/10m rows) plus pinned redistributable bibliographic metadata from e.g. Project Gutenberg, Open Library or Crossref subject to terms. Include multilingual titles, author variants, DOI collisions/duplicates, nulls, long lines and conflicting editions.
+- [ ] Add a reproducible benchmark runner and JSON results; record elapsed/user/sys time, rows/sec, compressed input bytes read, allocated/logical bytes per component, peak RSS, peak allocated working bytes sampled throughout, write amplification where measurable, cold/warm p50/p95/p99 search and result counts. Isolate caches; report OS cache methodology rather than claiming to flush where not possible.
+- [ ] Use SQLite dbstat (when available), page_count, freelist_count, EXPLAIN QUERY PLAN and profiling to attribute size/CPU to table payloads, secondary indexes, FTS segments, dictionaries, repeated strings, parsing and transaction work. Record input field histograms, cardinalities, entropy/compression samples and duplicate rates.
+- [ ] Define a golden query suite covering exact identifiers, title, author, Unicode/diacritics, multi-token and broad queries, empty query, filters, pagination, deduplication and deterministic ordering. Preserve exact identifier matching and all distinct editions; compare normalized rows and candidate sets. For any deliberately revised ranking, report recall@20 and nDCG@20 with >=0.98 relative baseline as initial floor and explicit review.
+- [ ] Run existing offline unittest suite; create a network-disabled fixture lane. Check in baseline report; no huge external downloads as CI prerequisites.
+
+## P1 — Remove staging amplification (highest priority)
+
+- [ ] Separate the metadata input reader from the database writer. Define a generic file/stream interface with bounded buffers, incremental source digest, byte/row counters, cancellation and explicit maximum record size. Support local files first; stream authorized inputs when their container/protocol permits. Never materialize decompressed JSONL on disk; reject or incrementally parse oversized JSON arrays instead of read-all.
+- [ ] Add an explicit user-selected disk budget, workspace path, minimum free reserve, dry-run plan and per-job budget accounting. Include old installed data, new outputs, staging, journals, temporary sort/spill, and filesystem allocation overhead. Default to one active build, no speculative prefetch on constrained disks.
+- [ ] For campaign-owned, explicitly disposable metadata inputs, add an opt-in cleanup policy after checksum verification, complete input decode, database/FTS integrity validation, durable publication and persisted receipt. Preserve user-supplied files. Crash between publish and cleanup must be recoverable without reimport or unintended deletion. Keep provenance, digest, row counts, schema version and publication status in receipt.
+- [ ] For sources where independently consumable chunks are available, process one chunk at a time and publish sealed search segments. Otherwise document the minimum staging bound. Keep partial data quarantined and never advertise it as complete.
+- [ ] Add preflight estimates calibrated to representative samples, periodic actual free-space checks, safe abort, bounded retry, stale-workspace inspection and resume. Test ENOSPC, truncation, corrupt gzip, digest mismatch, kill at every publication transition, duplicate runs and concurrent readers. fsync file and directory as appropriate to platform, and never replace a known-good catalog before validation. Document guarantees under power loss separately from process interruption.
+- [ ] Acceptance: same starter coverage with measured peak improvement; prove a capped-filesystem build and repeated resume using fixtures. Report the precise prerequisites for any larger build; never require full source corpus staging.
+
+## P2 — Extract the easy SQLite wins
+
+- [ ] Compare page sizes (4/8/16/32 KiB), insertion order, prepared statements/executemany, bounded transaction batches in unpublished segments, FTS segment merge schedules and cache sizing. Build indexes at the appropriate stage rather than repeatedly rebuilding a growing catalog. Benchmark total peak size, not just final VACUUM output. Avoid full-size VACUUM or copy-and-swap by default.
+- [ ] Audit redundant fields/indexes, normalize low-cardinality codes (language, format, type, year), dictionary-encode repeated authors and other strings only where savings exceed join/index overhead. Explore DOI prefix factoring and front coding with exact collision resolution. Keep original display text distinct from normalized search keys; no lossy identifier hashing.
+- [ ] Compare current external-content FTS5 against detail=none only if supported query semantics remain equivalent; otherwise reject or expose an explicit restricted profile. Test prefix/phrase/column semantics and ranking; do not duplicate full text merely to maintain snippets. Keep portable built-in SQLite unless extensions show major gains.
+- [ ] Investigate compressing non-search display payloads in independently decodable blocks, with zstd dictionaries and compact offsets; assess text duplication with FTS and random-access cost. Keep essential indexed fields accessible. Avoid one giant compressed blob and unnecessary decompression of non-results.
+- [ ] Deliver a size breakdown and Pareto frontier per option; land isolated improvements with measurable benefits, regression tests and migrations or rebuild instructions.
+
+## P3 — Succinct catalog and inverted-index spike (parallel after P0)
+
+- [ ] Compare optimized SQLite with a read-only segment design: FST/front-coded term dictionary, sorted compact row IDs, delta/varint or Elias-Fano postings, optional Roaring for dense sets, block-compressed columnar display store, compact offset tables and exact-key lookup. Benchmark zstd vs lz4 where appropriate. Include dictionary, postings, offsets, metadata and all runtime dependencies in accounting.
+- [ ] Evaluate existing libraries and formats first (SQLite, Tantivy, Apache Parquet, FST, PForDelta/SIMD integer codecs). A small Rust reader/builder is acceptable only after prototype demonstrates >=30% installed-size reduction against optimized SQLite at comparable search quality and no material query-latency regression, or a compelling measured throughput advantage at equal size. No blanket Rust rewrite.
+- [ ] Immutable, versioned segments with deterministic content digests, bounds-checked decoding, independent validation, optional incremental replacement, portable little-endian format and explicit compatibility policy. mmap read-only where useful; account for resident pages and cap decompression caches.
+- [ ] Prove exact lookup, Unicode parity, stable pagination, corruption handling, deterministic builds, and random-access display decoding; run fuzz/property tests for parsers. Keep reference SQLite backend and differential tests until parity.
+- [ ] Select winner by published Pareto curves, not novelty. If no clear winner, ship P1/P2 and close spike with evidence.
+
+## P4 — Federated search, update and distribution ergonomics
+
+- [ ] Add a unified metadata-only query interface with per-segment coverage, version and provenance. Benchmark bounded top-k merge, query pruning only where correctness is established, stable tie-breakers and cursor pagination against existing offset behavior. Never confuse absent data with a verified negative result.
+- [ ] Deduplicate byte-identical bibliographic records and repeated strings across segments only with exact verification; keep provenance/aliases and conflicting editions. Near-duplicate work clustering is optional and reversible, not record deletion. Measure cross-shard redundancy before paying compaction costs.
+- [ ] Support a core bibliographic profile and explicitly separate optional extended metadata, local user annotations, and other independently installable catalogs. Report exactly what is searchable offline and what is missing.
+- [ ] Package prebuilt, checksummed compact segments for lawfully redistributable metadata; validate licensing and source provenance before publishing any artifact. Install directly to final locations with bounded staging, atomic registration, no extra whole-catalog unpacked copy, and offline functionality. Test interrupted upgrades, rollback, read-only use and budget negotiation. Do not require proprietary extensions, external services, or online search for core functions.
+- [ ] End-to-end qualification on macOS arm64 (APFS) and Linux; publish measured storage/throughput/latency matrix and reproducible commands. Release notes must distinguish fixture-scale measurements, extrapolations and genuinely full-scale verified results.
+
+## Execution rules
+
+P0 and P1 are immediate critical path. P2 can follow baseline component accounting; P3 is a bounded independent research lane; P4 follows format decision. Keep commits small, tests local and deterministic, report before/after numbers with raw machine-readable results. Do not spend large amounts on cloud compute or initiate bulk data acquisition without explicit approval. No changes to third-party content retrieval, access controls, or distribution of copyrighted works are in scope. Work only with metadata and fixtures that may lawfully be processed; publish only redistributable inputs/outputs. Respect source rate limits and terms.
+
+Done means a user can select a budget, understand the coverage and estimated/actual footprint, install or build a useful offline catalog without a 260 GB staging requirement where inputs permit, resume safely after interruption, and reproduce the reported performance. Missing coverage and unmet gates must be explicit. Do not claim the campaign complete solely because a prototype fits on disk.
+
+## References for the research lanes
+
+- SQLite FTS5: https://sqlite.org/fts5.html (external content, detail, columnsize, segment merging).
+- SQLite dbstat: https://sqlite.org/dbstat.html ; query planner: https://sqlite.org/queryplanner.html ; pragmas: https://sqlite.org/pragma.html.
+- Apache Parquet encodings: https://parquet.apache.org/docs/file-format/data-pages/encodings/
+- Zstandard: https://github.com/facebook/zstd
+- FST: https://github.com/BurntSushi/fst ; Tantivy: https://github.com/quickwit-oss/tantivy
+- Roaring bitmaps: https://roaringbitmap.org/
+- Lemire and Boytsov, Decoding billions of integers per second through vectorization (2015): https://arxiv.org/abs/1209.2137
+- Pibiri and Venturini, Techniques for Inverted Index Compression (2021): https://arxiv.org/abs/1908.10598
+
+References are starting points, not endorsements or claims that their approaches meet the targets. Benchmark them against actual metadata distribution.
