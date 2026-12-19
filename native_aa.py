@@ -6,6 +6,7 @@ python3 native_aa.py status
 
 import argparse
 import shutil
+import gzip as standard_gzip
 
 try:
     from isal import igzip as gzip
@@ -16,6 +17,7 @@ import json
 import os
 import re
 import sqlite3
+import sys
 import tempfile
 from contextlib import closing, contextmanager
 from pathlib import Path
@@ -184,14 +186,27 @@ def ingest(db, path, max_record_bytes=MAX_RECORD_BYTES):
 
 def ingest_source(db, path, opened, max_record_bytes):
     source, digest, before = opened
+    with decoded(source, path) as stream:
+        return ingest_records(
+            db, path, digest, decode_rows(stream, max_record_bytes),
+            lambda: verify_unchanged(source, before),
+        )
+
+
+def verify_unchanged(source, before):
+    if not unchanged_source(source, before):
+        raise ValueError("Metadata input changed during import")
+
+
+def ingest_records(db, path, digest, records, verify_source):
     if db.execute("SELECT 1 FROM shards WHERE sha256=?", (digest,)).fetchone():
         return 0
     releases = {
         name: key for key, name in db.execute("SELECT rowid,path FROM releases")
     }
     count = 0
-    with db, decoded(source, path) as stream:
-        for raw in decode_rows(stream, max_record_bytes):
+    with db:
+        for raw in records:
             if not isinstance(raw, dict):
                 raise ValueError("Metadata record must be an object")
             src = raw.get("_source", raw)
@@ -272,8 +287,7 @@ def ingest_source(db, path, opened, max_record_bytes):
             count += 1
             if count % 100000 == 0:
                 print(path.name, count, "new records pending commit", flush=True)
-        if not unchanged_source(source, before):
-            raise ValueError("Metadata input changed during import")
+        verify_source()
         if not count and not db.execute("SELECT 1 FROM items LIMIT 1").fetchone():
             raise ValueError("No records found")
         db.execute("INSERT INTO shards VALUES(?,?,?)", (digest, path.name, count))
@@ -286,58 +300,112 @@ def databases():
     yield from sorted(DB.parent.glob(DB.name + ".*.db"))
 
 
+def check_shard_name(path):
+    if not re.fullmatch(r"aarecords(?:_journals)?__\d+\.json\.gz", path.name):
+        raise ValueError("Unknown native export")
+
+
 def import_shard(path, *, expected_sha256=None, max_record_bytes=MAX_RECORD_BYTES,
                  max_db_bytes=None, min_free_bytes=0):
     """Build one immutable local shard; never delete the caller's input."""
-    if not re.fullmatch(r"aarecords(?:_journals)?__\d+\.json\.gz", path.name):
-        raise ValueError("Unknown native export")
-    if (max_db_bytes is not None and max_db_bytes <= 0) or min_free_bytes < 0:
-        raise ValueError("Invalid database budget or free reserve")
-    if min_free_bytes and max_db_bytes is None:
-        raise ValueError("A free-space reserve requires a database-byte limit")
+    check_shard_name(path)
     with opened_source(path) as opened:
         _, digest, _ = opened
         if expected_sha256 is not None and digest != expected_sha256.lower():
             raise ValueError("Metadata SHA-256 does not match")
-        prior = published_digest(path.name, digest)
-        if prior:
-            return 0
-        check_free_budget(max_db_bytes or 0, min_free_bytes)
-        dest = DB if not DB.exists() else DB.with_name(DB.name + "." + path.name + ".db")
-        with tempfile.TemporaryDirectory(dir=DB.parent) as folder:
-            target = Path(folder) / "build.db"
-            with closing(sqlite3.connect(target)) as db:
-                db.executescript("PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; PRAGMA cache_size=-393216;")
-                if max_db_bytes is not None:
-                    page_size = db.execute("PRAGMA page_size").fetchone()[0]
-                    pages = max_db_bytes // page_size
-                    if not pages:
-                        raise ValueError("Database budget cannot hold even one SQLite page")
-                    effective = db.execute(f"PRAGMA max_page_count={pages}").fetchone()[0]
-                    if effective > pages:
-                        raise ValueError("SQLite could not enforce database-byte limit")
-                try:
-                    db.executescript(SCHEMA)
-                    count = ingest_source(db, path, opened, max_record_bytes)
-                    db.execute("INSERT INTO terms(terms,rank) VALUES('integrity-check',1)")
-                    db.commit()
-                except sqlite3.Error as exc:
-                    if max_db_bytes is not None and exc.sqlite_errorcode == sqlite3.SQLITE_FULL:
-                        raise OSError("Shard hit SQLite database-byte limit or filesystem full") from exc
-                    raise
-            if max_db_bytes is not None and target.stat().st_size > max_db_bytes:
-                raise OSError("SQLite output exceeded its database-byte limit")
-            check_free_budget(0, min_free_bytes)
-            with target.open("rb") as output:
-                os.fsync(output.fileno())
-            # The staging directory shares the destination filesystem. A hard link
-            # publishes without a second database copy or replacing a prior shard.
-            os.link(target, dest)
-            dir_fd = os.open(DB.parent, os.O_RDONLY | os.O_DIRECTORY)
+        return build_shard(
+            path, digest, max_db_bytes, min_free_bytes,
+            lambda db: ingest_source(db, path, opened, max_record_bytes),
+        )
+
+
+class HashingReader:
+    """A forward-only compressed-byte reader for GzipFile."""
+    def __init__(self, stream):
+        self.source = stream
+        self.hash = hashlib.sha256()
+
+    def read(self, size=-1):
+        if size < 0:
+            raise ValueError("Unbounded read is not supported")
+        chunk = self.source.read(size)
+        self.hash.update(chunk)
+        return chunk
+
+
+def import_stream(stream, name, *, expected_sha256, max_db_bytes,
+                  max_record_bytes=MAX_RECORD_BYTES, min_free_bytes=0):
+    """Authenticate a forward-only gzip input before the checked database is published."""
+    path = Path(name)
+    if path.name != name:
+        raise ValueError("Stream shard name must be a basename")
+    check_shard_name(path)
+    if not expected_sha256 or not re.fullmatch(r"[0-9a-fA-F]{64}", expected_sha256):
+        raise ValueError("Streaming requires a complete expected SHA-256")
+    if max_db_bytes is None:
+        raise ValueError("Streaming requires a database-byte limit")
+    digest = expected_sha256.lower()
+    source = HashingReader(stream)
+
+    def verify_source():
+        if source.hash.hexdigest() != digest:
+            raise ValueError("Metadata SHA-256 does not match")
+
+    def ingest(db):
+        # Use the stdlib here: the forward-only read contract does not
+        # depend on how an optional accelerator implements seeking.
+        with standard_gzip.GzipFile(fileobj=source, mode="rb") as parsed:
+            return ingest_records(
+                db, path, digest, decode_rows(parsed, max_record_bytes),
+                verify_source,
+            )
+
+    return build_shard(path, digest, max_db_bytes, min_free_bytes, ingest)
+
+
+def build_shard(path, digest, max_db_bytes, min_free_bytes, ingest):
+    if (max_db_bytes is not None and max_db_bytes <= 0) or min_free_bytes < 0:
+        raise ValueError("Invalid database budget or free reserve")
+    if min_free_bytes and max_db_bytes is None:
+        raise ValueError("A free-space reserve requires a database-byte limit")
+    if published_digest(path.name, digest):
+        return 0
+    check_free_budget(max_db_bytes or 0, min_free_bytes)
+    dest = DB if not DB.exists() else DB.with_name(DB.name + "." + path.name + ".db")
+    with tempfile.TemporaryDirectory(dir=DB.parent, prefix=f".{DB.name}.build-") as folder:
+        target = Path(folder) / "build.db"
+        with closing(sqlite3.connect(target)) as db:
+            db.executescript("PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; PRAGMA cache_size=-393216;")
+            if max_db_bytes is not None:
+                page_size = db.execute("PRAGMA page_size").fetchone()[0]
+                pages = max_db_bytes // page_size
+                if not pages:
+                    raise ValueError("Database budget cannot hold even one SQLite page")
+                effective = db.execute(f"PRAGMA max_page_count={pages}").fetchone()[0]
+                if effective > pages:
+                    raise ValueError("SQLite could not enforce database-byte limit")
             try:
-                os.fsync(dir_fd)
-            finally:
-                os.close(dir_fd)
+                db.executescript(SCHEMA)
+                count = ingest(db)
+                db.execute("INSERT INTO terms(terms,rank) VALUES('integrity-check',1)")
+                db.commit()
+            except sqlite3.Error as exc:
+                if max_db_bytes is not None and exc.sqlite_errorcode == sqlite3.SQLITE_FULL:
+                    raise OSError("Shard hit SQLite database-byte limit or filesystem full") from exc
+                raise
+        if max_db_bytes is not None and target.stat().st_size > max_db_bytes:
+            raise OSError("SQLite output exceeded its database-byte limit")
+        check_free_budget(0, min_free_bytes)
+        with target.open("rb") as output:
+            os.fsync(output.fileno())
+        # The staging directory shares the destination filesystem. A hard link
+        # publishes without a second database copy or replacing a prior shard.
+        os.link(target, dest)
+        dir_fd = os.open(DB.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(dir_fd)
+        finally:
+            os.close(dir_fd)
     return count
 
 
@@ -470,22 +538,33 @@ if __name__ == "__main__":
     sealed.add_argument("--max-record-bytes", type=int, default=MAX_RECORD_BYTES)
     sealed.add_argument("--max-db-bytes", type=int, help="Ceiling for the new SQLite file; input and installed shards are separate")
     sealed.add_argument("--min-free-bytes", type=int, default=0, help="Free space to retain alongside the allocated database budget")
+    stream = sub.add_parser("import-stream", help="Import a verified gzip stream from stdin, with no compressed file staging")
+    stream.add_argument("name", help="Shard name, e.g. aarecords__0.json.gz")
+    stream.add_argument("--database", type=Path)
+    stream.add_argument("--sha256", required=True)
+    stream.add_argument("--max-db-bytes", type=int, required=True)
+    stream.add_argument("--max-record-bytes", type=int, default=MAX_RECORD_BYTES)
+    stream.add_argument("--min-free-bytes", type=int, default=0)
     sub.add_parser("status")
     args = parser.parse_args()
     if args.action == "import":
         for path in args.files:
             print(path, add(path), "new records", flush=True)
-    elif args.action == "import-shard":
+    elif args.action in ("import-shard", "import-stream"):
         if args.database is not None:
             DB = args.database.absolute()
+        budgets = dict(expected_sha256=args.sha256, max_record_bytes=args.max_record_bytes,
+                       max_db_bytes=args.max_db_bytes, min_free_bytes=args.min_free_bytes)
         try:
-            count = import_shard(
-                args.file, expected_sha256=args.sha256, max_record_bytes=args.max_record_bytes,
-                max_db_bytes=args.max_db_bytes, min_free_bytes=args.min_free_bytes,
-            )
+            if args.action == "import-shard":
+                count = import_shard(args.file, **budgets)
+                name = args.file
+            else:
+                name = args.name
+                count = import_stream(sys.stdin.buffer, name, **budgets)
         except (OSError, ValueError, EOFError, sqlite3.Error) as exc:
             parser.exit(1, f"{parser.prog}: {exc}\n")
-        print(args.file, count, "new records", flush=True)
+        print(name, count, "new records", flush=True)
     else:
         for path in databases():
             with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:

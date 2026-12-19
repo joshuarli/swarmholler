@@ -1,5 +1,6 @@
 import gzip
 import hashlib
+import io
 import json
 import tempfile
 import unittest
@@ -242,3 +243,36 @@ class NativeTest(unittest.TestCase):
         self.assertEqual(aa.import_shard(path), 0)
         self.assertEqual(list(aa.databases()), [aa.DB])
         self.assertTrue(path.is_file())
+
+    def test_stream_refuses_changed_and_truncated_bytes_without_publication(self):
+        name = "aarecords_journals__0.json.gz"
+        good = gzip.compress((json.dumps(self.sample) + "\n").encode())
+        correct = hashlib.sha256(good).hexdigest()
+        with self.assertRaisesRegex(ValueError, "SHA-256 does not match"):
+            aa.import_stream(io.BytesIO(good), name, expected_sha256="0"*64, max_db_bytes=1024**2)
+        with self.assertRaises(EOFError):
+            aa.import_stream(io.BytesIO(good[:-2]), name, expected_sha256=correct, max_db_bytes=1024**2)
+        with self.assertRaisesRegex(OSError, "limit or filesystem full"):
+            aa.import_stream(io.BytesIO(good), name, expected_sha256=correct, max_db_bytes=4096)
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.assertEqual(aa.import_stream(io.BytesIO(good), name, expected_sha256=correct, max_db_bytes=1024**2), 1)
+        self.assertEqual(len(aa.search("Algebra")), 1)
+        self.assertEqual(list(self.root.iterdir()), [aa.DB])
+        self.assertEqual(aa.import_stream(io.BytesIO(), name, expected_sha256=correct, max_db_bytes=1024**2), 0)
+
+    def test_stream_admission_refuses_before_reading(self):
+        name = "aarecords__0.json.gz"
+        class ForbiddenRead:
+            def read(self, size):
+                raise AssertionError("admission must reject before first read")
+        for shard, digest, budget in [
+            ("../aarecords__0.json.gz", "1"*64, 2**20),
+            (name, "short", 2**20),
+            (name, "1"*64, None),
+        ]:
+            with self.assertRaises(ValueError):
+                aa.import_stream(ForbiddenRead(), shard, expected_sha256=digest, max_db_bytes=budget)
+        with self.assertRaisesRegex(OSError, "Insufficient free space"):
+            aa.import_stream(ForbiddenRead(), name, expected_sha256="1"*64, max_db_bytes=2**20,
+                             min_free_bytes=10**15)
+        self.assertEqual(list(self.root.iterdir()), [])
