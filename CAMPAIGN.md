@@ -22,6 +22,10 @@ Make the largest practical local catalog fit on a laptop with very limited free 
   The subsequent 250k-row shadow search has complete ordered-result parity
   and measures 33–36% smaller actual files; 32-row lazy blocks are the
   next candidate, not a production backend.
+- Direct 32-row construction eliminated the full intermediate metadata DB in a
+  research-only 250k synthetic experiment: 100.28 MB to 40.04 MB sampled peak,
+  identical ordered results, and rollback on an exhausted 8 MiB scratch mount.
+  The compact format remains unpromoted (160.9 B/row versus the 100 B goal).
 - Still open: a pinned lawfully redistributable sample, representative
   10M and macOS/APFS tests, true cold-disk and whole-filesystem limits,
   restartable in-progress segments, cross-shard format optimization and

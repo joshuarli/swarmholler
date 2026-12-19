@@ -220,3 +220,60 @@ accounting still need to be designed if that gate passes.
       --workspace /path/to/test-filesystem --output /tmp/swarm-query-reverse.json --reverse
 
 [Raw ordered-parity and latency receipts](display-query-end-to-end.json).
+
+## Direct compact construction, no intermediate metadata database
+
+The 32-row lazy design can now consume the verified synthetic gzip pipe
+and build compact SQLite ID/DOI/FTS structures plus display blocks in one
+pass. The staged comparator reads the same gzip into the current native
+SQLite catalog first, then generates the compact shadow files. Neither
+arm stores the compressed input. Each compact result was compared against
+the public SQLite search for all 21 ordered-hit cases; all 2,100 direct
+and staged hit comparisons across two build orders matched the same
+fingerprint. The fixture has 250,000 input and 248,815 accepted rows.
+
+| Layout | Sampled peak allocated | Installed | Wall time, staged-first / direct-first |
+| --- | ---: | ---: | ---: |
+| Staged compact | 100,278,272 B | 40,185,856 B | 17.67 / 16.61 s |
+| Direct compact | 40,038,400 B | 40,038,400 B | 13.81 / 16.27 s |
+
+The direct form avoided **60,239,872 B (60.1%)** of sampled peak
+allocation and installed at 160.9 B/accepted row, still above the 100 B
+research goal. Across these two warm runs, direct top-20 p95 was
+1.69 / 1.96 ms vs SQLite 1.70 / 2.04 ms (no defensible speedup claim);
+mixed p95 was 1.65 / 1.87 ms vs 1.48 / 1.82 ms. Elapsed time includes the
+same synthetic producer in both arms. Sampling every 10 ms captures
+regular-file allocation under the private arm directories, not total
+filesystem use, RSS, or necessarily transient peaks shorter than a sample.
+
+The prototype refused wrong digest, corrupt and truncated gzip, SQLite
+page and display byte caps, and an existing output. It accepted a
+concatenated stream including trailing padding only with the exact digest
+and preserved duplicate-ID behavior. A separate Linux test really
+exhausted a new 8 MiB tmpfs, observed ENOSPC, and verified no published or
+staged files remained. The experiment's isolated rename is not a
+concurrent-writer or power-loss guarantee. Regular product imports and
+search are unchanged.
+
+From the repository root, with the same Python/zlib fixture generator and
+a scratch path with at least 384 MiB free:
+
+    python3 -c 'import json; print(json.dumps({"fixture": json.load(open("benchmarks/display-query-end-to-end.json"))["forward"]["fixture"]}))' > /tmp/swarm-direct-ref.json
+    PYTHONPATH=. python3 -B benchmarks/display-query-spike.py \
+      --workspace /path/to/test-filesystem --output /tmp/swarm-direct-forward.json \
+      --direct-reference /tmp/swarm-direct-ref.json
+    PYTHONPATH=. python3 -B benchmarks/display-query-spike.py \
+      --workspace /path/to/test-filesystem --output /tmp/swarm-direct-reverse.json \
+      --direct-reference /tmp/swarm-direct-ref.json --reverse
+
+Actual filesystem-full witness, on Linux with bubblewrap and a fresh,
+strictly size-limited tmpfs (not the host's scratch or root filesystem):
+
+    bwrap --ro-bind / / --size 8388608 --tmpfs /tmp --proc /proc --dev /dev \
+      --chdir "$PWD" -- env PYTHONPATH=.:benchmarks PYTHONDONTWRITEBYTECODE=1 \
+      python3 -B benchmarks/direct-compact-full-witness.py
+
+[Raw build/order, parity and latency receipts](direct-compact-250k.json).
+Next gate: a traceable, representative licensed metadata sample,
+real dictionary/DOI/posting component measurements and multi-shard
+validation. No bulk input or product promotion.
