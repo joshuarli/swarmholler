@@ -20,6 +20,7 @@ import time
 from typing import TypedDict
 
 import native_aa
+from catalog_types import json_object
 
 GIB = 1024**3
 SEED = 414251
@@ -207,7 +208,7 @@ def child_ingest(workspace: Path) -> dict[str, int | float | None]:
                 linux_process_write_bytes=int(io["write_bytes"]) if "write_bytes" in io else None)
 
 
-def sample_import(workspace: Path, budget: int):
+def sample_import(workspace: Path, budget: int) -> dict[str, object]:
     start = time.perf_counter()
     current = allocations(workspace)
     peak = list(current)
@@ -235,12 +236,15 @@ def sample_import(workspace: Path, budget: int):
                     child.wait()
     if child.returncode != 0:
         raise RuntimeError(f"native shard import failed with status {child.returncode}")
-    metrics = json.loads(receipt.read_text())
+    metrics = json_object(receipt.read_text())
+    records, elapsed = metrics["records"], metrics["elapsed_s"]
+    if not isinstance(records, int) or not isinstance(elapsed, int | float):
+        raise ValueError("invalid staged benchmark counters")
     added_disk = peak[1] - (workspace / "aarecords__0.json.gz").stat().st_blocks * 512
     return dict(metrics, sampler_elapsed_s=time.perf_counter()-start, budget_bytes=budget,
                 peak_logical_bytes=peak[0], peak_allocated_bytes=peak[1],
                 peak_allocated_beyond_input_bytes=added_disk,
-                rows_per_second=metrics["records"]/metrics["elapsed_s"])
+                rows_per_second=records/elapsed)
 
 
 def query(workspace: Path, repeats: int, count: int) -> dict[str, object]:

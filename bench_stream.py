@@ -1,5 +1,6 @@
 """Qualify deterministic synthetic gzip through the public stdin import path."""
 import argparse
+from collections.abc import Mapping
 import gzip
 import json
 from pathlib import Path
@@ -13,6 +14,7 @@ import time
 import zlib
 
 import bench_native as bench
+from catalog_types import json_object, object_fields
 
 
 def produce(rows: int) -> None:
@@ -21,13 +23,16 @@ def produce(rows: int) -> None:
             stream.write((json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode())
 
 
-def run(args: argparse.Namespace, reference):
+def run(args: argparse.Namespace, reference: Mapping[str, object]) -> dict[str, object]:
     root = args.workspace.resolve(strict=True)
     if shutil.disk_usage(root).free < args.max_db_bytes:
         raise ValueError("workspace has less free space than the database budget")
-    rows = reference["fixture"]["rows"]
-    digest = reference["fixture"]["gzip_sha256"]
-    if not isinstance(rows, int) or rows < len(bench.ANCHORS) + 1 or not re.fullmatch(r"[0-9a-f]{64}", digest):
+    fixture = object_fields(reference["fixture"])
+    reference_db = object_fields(reference["database"])
+    rows = fixture["rows"]
+    digest = fixture["gzip_sha256"]
+    if (not isinstance(rows, int) or rows < len(bench.ANCHORS) + 1
+            or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)):
         raise ValueError("not a compatible synthetic fixture reference")
     started = time.perf_counter()
     with tempfile.TemporaryDirectory(dir=root, prefix="swarm-stream-") as d:
@@ -69,13 +74,13 @@ def run(args: argparse.Namespace, reference):
             raise ValueError("unexpected file staged during streaming publication")
         database = bench.database_stats(db)
         inventory = database["inventory"]
-        if (database["records"] != reference["database"]["records"]
+        if (database["records"] != reference_db["records"]
                 or not isinstance(inventory, tuple) or not inventory or inventory[0] != digest):
             raise ValueError("streamed database does not reconcile to reference rows/digest")
         elapsed = time.perf_counter()-started
         hits = bench.query(folder, args.repeats, rows)
         return dict(
-            schema=1, source_revision=args.source_revision, fixture=reference["fixture"],
+            schema=1, source_revision=args.source_revision, fixture=fixture,
             platform=platform.platform(), python=sys.version, zlib=zlib.ZLIB_RUNTIME_VERSION,
             database=database, search=hits, importer_stdout=transcript.strip(),
             peak_logical_bytes=peak_logical, peak_allocated_bytes=peak_allocated,
@@ -99,7 +104,7 @@ def main() -> None:
     args = parser.parse_args()
     if args.repeats < 1 or args.max_db_bytes < 1 or args.output.exists():
         parser.error("positive repeats and database limit and new output required")
-    reference = json.loads(args.reference.read_text())
+    reference = json_object(args.reference.read_text())
     value = run(args, reference)
     with args.output.open("x") as sink:
         json.dump(value, sink, indent=2, sort_keys=True)

@@ -12,11 +12,12 @@ import zlib
 
 import bench_native as bench
 import native_aa
+from catalog_types import object_fields
 
 COLUMNS = "title,author,year,lang,format,content_type,filesize,paths,doi,scimag_id"
 
 
-def sample_layout(connection, folder, rows_per_block):
+def sample_layout(connection: sqlite3.Connection, folder: Path, rows_per_block: int) -> dict[str, int]:
     index = []
     sql = "SELECT rowid," + COLUMNS + " FROM items ORDER BY rowid"
     filename = folder / "blocks.bin"
@@ -45,13 +46,13 @@ def sample_layout(connection, folder, rows_per_block):
     with filename.open("rb") as data, index_file.open("rb") as table:
         for i, rid in enumerate(ids):
             block, local = divmod(rid-1, rows_per_block)
-            def compressed_read():
+            def compressed_read(block: int = block, local: int = local) -> object:
                 table.seek(12*block)
                 offset, length = struct.unpack("<QI", table.read(12))
                 data.seek(offset)
                 return json.loads(zlib.decompress(data.read(length)))[local]
 
-            def sqlite_read():
+            def sqlite_read(rid: int = rid) -> list[object]:
                 return list(connection.execute(check_sql, (rid,)).fetchone())
 
             timings = [(compressed_read, block_ns), (sqlite_read, sqlite_ns)]
@@ -64,7 +65,7 @@ def sample_layout(connection, folder, rows_per_block):
                 recorded.append(time.perf_counter_ns()-start)
             if results[0] != results[1]:
                 raise ValueError(f"display row {rid} failed exact reconstruction")
-    def p95(samples):
+    def p95(samples: list[int]) -> int:
         return sorted(samples)[(len(samples)*95+99)//100-1]
     return dict(
         rows_per_block=rows_per_block, compared_rows=len(ids), blocks=len(index),
@@ -75,7 +76,7 @@ def sample_layout(connection, folder, rows_per_block):
     )
 
 
-def run(args):
+def run(args: argparse.Namespace) -> dict[str, object]:
     with tempfile.TemporaryDirectory(dir=args.workspace, prefix="swarm-blocks-") as directory:
         root = Path(directory)
         native_aa.DB = root / "native_aa.db"
@@ -85,18 +86,21 @@ def run(args):
         stats = bench.database_stats(native_aa.DB)
         if not stats["dbstat_bytes"]:
             raise ValueError("SQLite dbstat is required to allocate baseline components")
-        items = stats["dbstat_bytes"]["items"]
+        items = object_fields(stats["dbstat_bytes"])["items"]
+        allocated = stats["allocated_bytes"]
+        if not isinstance(items, int) or not isinstance(allocated, int):
+            raise ValueError("SQLite allocation counts are not integers")
         variants = []
         with closing(sqlite3.connect(native_aa.DB.as_uri() + "?mode=ro", uri=True)) as db:
             for size in (32, 64, 128, 256, 1024):
                 result = sample_layout(db, root, size)
                 result["illustrative_bytes_replacing_only_items"] = (
-                    stats["allocated_bytes"] - items + result["allocated_bytes"]
+                    allocated - items + result["allocated_bytes"]
                 )
                 variants.append(result)
         return dict(
             schema=1, fixture=generated, accepted_rows=accepted, items_page_bytes=items,
-            installed_allocated_bytes=stats["allocated_bytes"], variants=variants,
+            installed_allocated_bytes=allocated, variants=variants,
             scope="Synthetic storage-only prototype. Retains baseline index/identifier bytes by accounting; no replacement search implementation, schema, ABI, mutation support, or promotion.",
         )
 

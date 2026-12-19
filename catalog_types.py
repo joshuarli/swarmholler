@@ -5,6 +5,10 @@ import json
 
 def json_object(raw: str | bytes) -> dict[str, object]:
     value: object = json.loads(raw)
+    return object_fields(value)
+
+
+def object_fields(value: object) -> dict[str, object]:
     if not isinstance(value, dict):
         raise TypeError("catalog record must be a JSON object")
     fields: dict[str, object] = {}
