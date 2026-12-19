@@ -6,6 +6,20 @@ Status: proposed / ready to execute. No performance target below is a measured r
 
 Make the largest practical local catalog fit on a laptop with very limited free disk, without mandatory cloud services or dependence on a large staging disk. Optimize peak allocated bytes, installed bytes, ingest throughput, search quality, latency and RSS together. Prefer small, portable and independently verifiable artifacts. macOS arm64 is the primary qualification platform; Linux x86_64/arm64 is secondary. Keep the Python/SQLite baseline until a measured alternative earns its complexity.
 
+## Execution checkpoint
+
+- P0 synthetic native-shard baseline is reproducible at 10k and 1M rows.
+  [Measured evidence, scope and follow-ups](benchmarks/README.md) includes
+  fixture distributions, exact goldens, component accounting, timings and
+  four exploratory SQLite variants. No storage winner promoted.
+- P1's local shard path has bounded record reads, an opt-in SQLite
+  database-byte cap/free reserve, a checksum gate and no-copy publication
+  with idempotent completed retries. The compressed input is preserved.
+- Still open: a pinned lawfully redistributable sample, representative
+  10M and macOS/APFS tests, true cold-disk and whole-filesystem limits,
+  restartable in-progress segments, cross-shard format optimization and
+  the final human download gate.
+
 ## Baseline and hypotheses
 
 - README/GUIDE report 11,861,671 starter records, 1.71 GiB installed (~155 bytes/record), 4.5 GB input and ~11 GiB free during construction. This is a reported upstream result, not a newly reproduced measurement.

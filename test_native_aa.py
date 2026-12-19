@@ -225,3 +225,20 @@ class NativeTest(unittest.TestCase):
         self.assertEqual(list(self.root.iterdir()), [path])
         path.write_bytes(valid)
         self.assertEqual(aa.import_shard(path), 1)
+
+    def test_uncertain_publish_is_readable_and_safe_to_retry(self):
+        path = self.root / "aarecords__0.json.gz"
+        path.write_bytes(gzip.compress((json.dumps(self.sample) + "\n").encode()))
+        with patch.object(aa.os, "link", side_effect=OSError("before publication")):
+            with self.assertRaisesRegex(OSError, "before publication"):
+                aa.import_shard(path)
+        self.assertFalse(aa.DB.exists())
+        self.assertTrue(path.is_file())
+
+        with patch.object(aa.os, "fsync", side_effect=[None, OSError("after publication")]):
+            with self.assertRaisesRegex(OSError, "after publication"):
+                aa.import_shard(path)
+        self.assertEqual(len(aa.search("Algebra")), 1)
+        self.assertEqual(aa.import_shard(path), 0)
+        self.assertEqual(list(aa.databases()), [aa.DB])
+        self.assertTrue(path.is_file())
