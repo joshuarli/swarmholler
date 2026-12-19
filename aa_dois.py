@@ -11,6 +11,8 @@ import zlib
 from contextlib import closing
 from pathlib import Path
 
+from catalog_types import json_object
+
 ROOT = Path(__file__).resolve().parent / "aa-index"
 SOURCE = (
     ROOT
@@ -37,7 +39,7 @@ def unescape(raw: bytes) -> bytes:
     return ESCAPED.sub(lambda m: ESCAPES.get(m[1], m[1]), raw)
 
 
-def build(source: Path = SOURCE):
+def build(source: Path = SOURCE) -> dict[str, object]:
     if DB.exists():
         raise FileExistsError(DB)
     DB.parent.mkdir(parents=True, exist_ok=True)
@@ -104,14 +106,14 @@ def _connect() -> sqlite3.Connection:
     return sqlite3.connect(DB.as_uri() + "?mode=ro&immutable=1", uri=True)
 
 
-def status():
+def status() -> dict[str, object]:
     if not DB.is_file():
         return {"available": False}
     with closing(_connect()) as db:
         return {
             "available": True,
             "bytes": DB.stat().st_size,
-            **json.loads(db.execute("select stats from info").fetchone()[0]),
+            **json_object(db.execute("select stats from info").fetchone()[0]),
         }
 
 
