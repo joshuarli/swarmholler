@@ -26,6 +26,9 @@ Make the largest practical local catalog fit on a laptop with very limited free 
   research-only 250k synthetic experiment: 100.28 MB to 40.04 MB sampled peak,
   identical ordered results, and rollback on an exhausted 8 MiB scratch mount.
   The compact format remains unpromoted (160.9 B/row versus the 100 B goal).
+- Optional direct DOI stem factoring saved a further 1,114,112 bytes (2.78%)
+  on the same 250k synthetic fixture without changing ordered hit results;
+  the format remains research-only and well above the 100 B/row target.
 - Fleet-pinned Buildlib development inputs restore on native Linux x86-64
   musl; the offline gate is green. Whole-repository strict lint/types and
   platform/fleet onboarding remain open; see [development](docs/development.md).

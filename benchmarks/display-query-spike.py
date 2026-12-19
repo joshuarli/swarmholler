@@ -34,9 +34,15 @@ DISPLAY_COLUMNS = (
 )
 DISPLAY_SQL = ",".join(DISPLAY_COLUMNS)
 BLOCK = struct.Struct("<QI")
-SHADOW_SCHEMA = """
+FLAT_DOI_SQL = "CREATE TABLE dois(doi TEXT COLLATE NOCASE, item INTEGER, PRIMARY KEY(doi,item)) WITHOUT ROWID;"
+PREFIX_DOI_SQL = """
+CREATE TABLE doi_stems(stem TEXT UNIQUE NOT NULL);
+CREATE TABLE dois(stem INTEGER, tail TEXT COLLATE NOCASE, item INTEGER,
+ PRIMARY KEY(stem,tail,item)) WITHOUT ROWID;
+"""
+SHADOW_SCHEMA = f"""
 CREATE TABLE items(rid BLOB UNIQUE NOT NULL);
-CREATE TABLE dois(doi TEXT COLLATE NOCASE, item INTEGER, PRIMARY KEY(doi,item)) WITHOUT ROWID;
+{FLAT_DOI_SQL}
 CREATE TABLE releases(path TEXT UNIQUE NOT NULL);
 CREATE VIRTUAL TABLE terms USING fts5(title,author,content='',
  tokenize='unicode61 remove_diacritics 2',detail=column,columnsize=0);
@@ -94,7 +100,8 @@ def build_display(oracle: Path, root: Path, rows_per_block: int, mode: str) -> t
 
 
 def shadow_query(index: Path, display: tuple[Path, Path], rows_per_block: int, mode: str,
-                 q: str, title: str, author: str, offset: int, limit: int) -> list[Mapping[str, object]]:
+                 q: str, title: str, author: str, offset: int, limit: int, *,
+                 prefix_doi: bool = False) -> list[Mapping[str, object]]:
     # Same query grammar and LIMIT placement as the production native shard.
     query_limit = limit + offset
     term = q.strip()
@@ -102,8 +109,16 @@ def shadow_query(index: Path, display: tuple[Path, Path], rows_per_block: int, m
     params: list[str | bytes | int] = []
     doi = re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:)", "", term, flags=re.I)
     if re.fullmatch(r"10\.\d{4,9}/\S+", doi):
-        clauses.append("items.rowid IN (SELECT item FROM dois WHERE doi=?)")
-        params.append(doi.lower())
+        normalized = doi.lower()
+        if prefix_doi:
+            clauses.append(
+                "items.rowid IN (SELECT item FROM dois WHERE stem="
+                "(SELECT rowid FROM doi_stems WHERE stem=?) AND tail=?)"
+            )
+            params.extend(split_doi(normalized))
+        else:
+            clauses.append("items.rowid IN (SELECT item FROM dois WHERE doi=?)")
+            params.append(normalized)
         term = ""
     elif re.fullmatch(r"(?:md5:)?[a-f0-9]{32}|[a-z0-9_]+:\S+", term, re.I):
         clauses.append("rid=?")
@@ -173,7 +188,7 @@ def summary(values: list[int]) -> dict[str, int]:
 
 
 def trial(index: Path, display: tuple[Path, Path], block: int, mode: str,
-          reps: int) -> dict[str, object]:
+          reps: int, *, prefix_doi: bool = False) -> dict[str, object]:
     tests = cases()
     results = {}
     parity = sha256()
@@ -182,7 +197,7 @@ def trial(index: Path, display: tuple[Path, Path], block: int, mode: str,
     # First run prewarms both paths, establishes exact ordered hit parity.
     for name, q, title, author, offset, limit in tests:
         expected = native_aa.search(q, title, author, offset, limit)
-        actual = shadow_query(index, display, block, mode, q, title, author, offset, limit)
+        actual = shadow_query(index, display, block, mode, q, title, author, offset, limit, prefix_doi=prefix_doi)
         if expected != actual:
             raise ValueError(f"ordered hit mismatch on {name}")
         results[name] = expected
@@ -198,7 +213,8 @@ def trial(index: Path, display: tuple[Path, Path], block: int, mode: str,
             for metric, compact in arms:
                 then = time.perf_counter_ns()
                 if compact:
-                    hits = shadow_query(index, display, block, mode, q, title, author, offset, limit)
+                    hits = shadow_query(index, display, block, mode, q, title, author, offset, limit,
+                                        prefix_doi=prefix_doi)
                 else:
                     hits = native_aa.search(q, title, author, offset, limit)
                 metric[name].append(time.perf_counter_ns()-then)
@@ -221,11 +237,38 @@ def trial(index: Path, display: tuple[Path, Path], block: int, mode: str,
     )
 
 
+def split_doi(doi: str) -> tuple[str, str]:
+    stem, slash, tail = doi.partition("/")
+    return (stem + slash, tail) if slash else ("", doi)
+
+
+def add_factored_dois(
+    db: sqlite3.Connection, item: int, dois: list[str], ids: dict[str, int],
+) -> None:
+    for doi in dois:
+        stem, tail = split_doi(doi.strip().lower())
+        key = ids.get(stem)
+        if key is None:
+            inserted = db.execute("INSERT OR IGNORE INTO doi_stems(stem) VALUES(?)", (stem,))
+            if inserted.rowcount:
+                key = inserted.lastrowid
+            else:
+                known = db.execute("SELECT rowid FROM doi_stems WHERE stem=?", (stem,)).fetchone()
+                key = known[0] if known is not None else None
+            if not isinstance(key, int):
+                raise sqlite3.DatabaseError("missing compact DOI stem")
+            if len(ids) == 4096:
+                ids.clear()
+            ids[stem] = key
+        db.execute("INSERT OR IGNORE INTO dois VALUES(?,?,?)", (key, tail, item))
+
+
 def direct_core(stream: IO[bytes], stage: Path, expected_sha256: str,
-                max_index_bytes: int, max_display_bytes: int) -> int:
+                max_index_bytes: int, max_display_bytes: int, *, prefix_doi: bool) -> int:
     """Build an intentionally experimental index/display pair in one forward pass."""
     source = native_aa.HashingReader(stream)
     rows: list[tuple[object, ...]] = []
+    doi_ids: dict[str, int] = {}
     accepted = 0
     offset_file = stage / "display.offsets"
     data_file = stage / "display.blocks"
@@ -237,7 +280,7 @@ def direct_core(stream: IO[bytes], stage: Path, expected_sha256: str,
         cap = max_index_bytes // page_size
         if cap < 1 or db.execute(f"PRAGMA max_page_count={cap}").fetchone()[0] > cap:
             raise OSError("cannot enforce the compact index byte limit")
-        db.executescript(SHADOW_SCHEMA)
+        db.executescript(SHADOW_SCHEMA.replace(FLAT_DOI_SQL, PREFIX_DOI_SQL) if prefix_doi else SHADOW_SCHEMA)
 
         def flush() -> None:
             if not rows:
@@ -301,8 +344,11 @@ def direct_core(stream: IO[bytes], stage: Path, expected_sha256: str,
                 dois[0] if dois else None, scimag_id,
             ))
             db.execute("INSERT INTO terms(rowid,title,author) VALUES(?,?,?)", (item, title, author))
-            db.executemany("INSERT OR IGNORE INTO dois VALUES(?,?)",
-                           ((doi.strip().lower(), item) for doi in dois))
+            if prefix_doi:
+                add_factored_dois(db, item, dois, doi_ids)
+            else:
+                db.executemany("INSERT OR IGNORE INTO dois VALUES(?,?)",
+                               ((doi.strip().lower(), item) for doi in dois))
             accepted += 1
             if len(rows) == 32:
                 flush()
@@ -321,12 +367,13 @@ def direct_core(stream: IO[bytes], stage: Path, expected_sha256: str,
         "schema": "research.compact-32-jsonl.1",
         "record_count": accepted,
         "compressed_input_sha256": expected_sha256,
+        "doi_layout": "prefix" if prefix_doi else "flat",
     }, sort_keys=True) + "\n")
     return accepted
 
 
 def build_direct(stream: IO[bytes], destination: Path, digest: str,
-                 max_index_bytes: int, max_display_bytes: int) -> int:
+                 max_index_bytes: int, max_display_bytes: int, *, prefix_doi: bool = False) -> int:
     # One writer in its own benchmark root. Never exposes a partially written
     # directory to readers, but does not claim concurrent/power-loss support.
     if destination.exists() or destination.is_symlink():
@@ -335,7 +382,7 @@ def build_direct(stream: IO[bytes], destination: Path, digest: str,
         staged = Path(work) / "catalog"
         staged.mkdir()
         try:
-            count = direct_core(stream, staged, digest, max_index_bytes, max_display_bytes)
+            count = direct_core(stream, staged, digest, max_index_bytes, max_display_bytes, prefix_doi=prefix_doi)
         except sqlite3.Error as exc:
             if exc.sqlite_errorcode == sqlite3.SQLITE_FULL:
                 raise OSError("compact index limit or filesystem full") from exc
@@ -344,7 +391,7 @@ def build_direct(stream: IO[bytes], destination: Path, digest: str,
     return count
 
 
-def confirm_prepublication_refusal(root: Path) -> tuple[list[str], list[str]]:
+def confirm_prepublication_refusal(root: Path, *, prefix_doi: bool) -> tuple[list[str], list[str]]:
     fixture = tuple(bench.fixture_rows(8))
     raw = b"".join((json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
                    for row in fixture)
@@ -362,7 +409,7 @@ def confirm_prepublication_refusal(root: Path) -> tuple[list[str], list[str]]:
     dest = root / "failure-witness"
     for label, payload, expected, index, display, error in failures:
         try:
-            build_direct(io.BytesIO(payload), dest, expected, index, display)
+            build_direct(io.BytesIO(payload), dest, expected, index, display, prefix_doi=prefix_doi)
         except error:
             if dest.exists() or any(root.glob(".compact-build-*")):
                 raise AssertionError(f"{label} published files or left staging")
@@ -371,11 +418,12 @@ def confirm_prepublication_refusal(root: Path) -> tuple[list[str], list[str]]:
             raise AssertionError(f"{label} unexpectedly succeeded")
     multistream = gzip.compress(raw, mtime=0) + gzip.compress(raw, mtime=0) + b"\0" * 4096
     multi_digest = sha256(multistream).hexdigest()
-    if build_direct(io.BytesIO(multistream), dest, multi_digest, 1024**2, 1024**2) != len({row["_id"] for row in fixture}):
+    if build_direct(io.BytesIO(multistream), dest, multi_digest, 1024**2, 1024**2,
+                    prefix_doi=prefix_doi) != len({row["_id"] for row in fixture}):
         raise AssertionError("concatenated gzip changed de-duplication")
     original = (dest/"receipt.json").read_bytes()
     try:
-        build_direct(io.BytesIO(compressed), dest, digest, 1024**2, 1024**2)
+        build_direct(io.BytesIO(compressed), dest, digest, 1024**2, 1024**2, prefix_doi=prefix_doi)
     except FileExistsError:
         if (dest/"receipt.json").read_bytes() != original:
             raise AssertionError("refusal changed a published segment")
@@ -433,6 +481,24 @@ def sampled[T](root: Path, run: Callable[[], T]) -> tuple[T, dict[str, int]]:
                         peak_logical_bytes=peak[0], peak_allocated_bytes=peak[1])
 
 
+def direct_components(catalog: Path) -> dict[str, object]:
+    sizes = {p.name: p.stat().st_size for p in catalog.iterdir()}
+    with closing(readonly(catalog / "index.db")) as db:
+        try:
+            btrees = dict(db.execute("SELECT name,SUM(pgsize) FROM dbstat GROUP BY name"))
+        except sqlite3.OperationalError as exc:
+            if "no such table: dbstat" not in str(exc):
+                raise
+            btrees = None
+        counts = {
+            "doi_links": db.execute("SELECT count(*) FROM dois").fetchone()[0],
+            "doi_stems": db.execute("SELECT count(*) FROM doi_stems").fetchone()[0]
+            if db.execute("SELECT 1 FROM sqlite_schema WHERE name='doi_stems'").fetchone()
+            else None,
+        }
+    return {"logical_files": sizes, "sqlite_btrees": btrees, **counts}
+
+
 def compare_direct(args: argparse.Namespace) -> None:
     reference = json.loads(args.direct_reference.read_text())
     fixture = reference["fixture"]
@@ -445,7 +511,7 @@ def compare_direct(args: argparse.Namespace) -> None:
         root = Path(folder)
         failures = root / "failures"
         failures.mkdir()
-        refused, positives = confirm_prepublication_refusal(failures)
+        refused, positives = confirm_prepublication_refusal(failures, prefix_doi=args.prefix_doi)
         left, right = root / "staged", root / "direct"
         left.mkdir()
         right.mkdir()
@@ -467,7 +533,7 @@ def compare_direct(args: argparse.Namespace) -> None:
 
         def direct() -> int:
             return checked_producer(args.rows, lambda source: build_direct(
-                source, dest, digest, limit, limit//2,
+                source, dest, digest, limit, limit//2, prefix_doi=args.prefix_doi,
             ))
 
         if args.reverse:
@@ -482,7 +548,7 @@ def compare_direct(args: argparse.Namespace) -> None:
             raise OSError("sampled workspace allocation exceeded the declared run budget")
         staged_trial = trial(shadow_db, layout, 32, "jsonl", args.repeats)
         direct_trial = trial(dest/"index.db", (dest/"display.offsets", dest/"display.blocks"),
-                             32, "jsonl", args.repeats)
+                             32, "jsonl", args.repeats, prefix_doi=args.prefix_doi)
         if direct_trial["parity_sha256"] != staged_trial["parity_sha256"]:
             raise AssertionError("direct search changed ordered hits")
         staged_peak = peak_staged["peak_allocated_bytes"]
@@ -491,7 +557,9 @@ def compare_direct(args: argparse.Namespace) -> None:
         direct_installed = sum(p.stat().st_blocks*512 for p in dest.iterdir())
         receipt = dict(schema=1, fixture=fixture, accepted=direct_count,
                        staged=dict(peak_staged, installed_bytes=staged_installed, search=staged_trial),
-                       direct=dict(peak_direct, installed_bytes=direct_installed, search=direct_trial),
+                       direct=dict(peak_direct, installed_bytes=direct_installed, search=direct_trial,
+                                   doi_layout="prefix" if args.prefix_doi else "flat",
+                                   components=direct_components(dest)),
                        avoided_sampled_bytes=staged_peak-direct_peak,
                        negatives=refused, positives=positives,
                        build_order=["direct", "staged"] if args.reverse else ["staged", "direct"],
@@ -509,6 +577,7 @@ def main() -> None:
     parser.add_argument("--rows", type=int, default=250_000)
     parser.add_argument("--repeats", type=int, default=24)
     parser.add_argument("--direct-reference", type=Path, help="Build 32-row compact files directly from the synthetic gzip pipe")
+    parser.add_argument("--prefix-doi", action="store_true", help="Factor DOI stems in the direct compact research arm")
     parser.add_argument("--reverse", action="store_true", help="Reverse prototype construction order")
     parser.add_argument("--workspace-budget", type=int, default=384*1024**2)
     args = parser.parse_args()
@@ -516,6 +585,8 @@ def main() -> None:
         parser.error("this spike permits 10k to 250k rows, multiple repeats, and a new output")
     if args.workspace_budget < 64*1024**2 or shutil.disk_usage(args.workspace).free < args.workspace_budget:
         parser.error("not enough free space for the explicit benchmark workspace budget")
+    if args.prefix_doi and args.direct_reference is None:
+        parser.error("--prefix-doi requires --direct-reference")
     if args.direct_reference is not None:
         compare_direct(args)
         return

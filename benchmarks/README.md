@@ -286,3 +286,42 @@ smoke, not a replacement for the larger timing measurement.
 Next gate: a traceable, representative licensed metadata sample,
 real dictionary/DOI/posting component measurements and multi-shard
 validation. No bulk input or product promotion.
+
+## Direct DOI stems: worthwhile accounting, not a format promotion
+
+The optional `--prefix-doi` arm factors a normalized DOI at its first slash.
+It stores a stem once, followed by exact suffix and item tuples in a
+WITHOUT ROWID table; the only query change is using two bound parts for
+the DOI arm. This remains inside the one-pass experimental writer:
+no input or full metadata database is staged in either direct arm.
+
+Under locked Linux x86-64 musl CPython 3.15.1 / SQLite 3.53.1,
+two separate 250k synthetic runs accepted 248,815 identical rows
+and kept 167,699 DOI links across
+26 distinct stems. Both compact
+arms and their staged comparators matched all 2,100 complete ordered
+public SQLite hit comparisons (including aliases and shared DOI pages).
+Digest, corrupt/truncated gzip and capacity refusals, existing-output
+protection, and concatenated gzip admission were checked in both runs.
+
+| Direct layout | Installed | DOI B-trees incl. stem dictionary | Build wall | DOI-only p95 / shared DOI p95 | Positive top-20 p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Flat | 40,038,400 B | 5,390,336 B | 21.02 s | 1.39 / 3.77 ms | 3.27 ms |
+| Factored stem | 38,924,288 B | 4,276,224 B | 22.00 s | 2.88 / 4.40 ms | 3.61 ms |
+
+Prefix factoring saved **1,114,112 B (2.78%)** of installed files;
+the candidate is still **156.4 B/accepted row** against the 100 B
+target. The display files were unchanged. Timings are individual warm
+observations on a shared host, with flat staged-first and prefix
+direct-first build order, not promotion-grade latency evidence. This
+synthetic fixture's small stem dictionary also makes the storage result
+unsuitable to extrapolate to the corpus. Keep both experimental; get a
+traceable licensed sample and measure the roughly 12.9 MB primary
+identifier data/index, 7.0 MB contentless FTS and 14.7 MB display files
+before committing to a different production format.
+
+Re-use the matched fixture and direct commands above. Add
+`--prefix-doi --reverse` to the second invocation. Keep output paths
+separate and compare the ordered parity digest and `doi_links` before
+comparing size. See the [component and per-query raw
+receipts](direct-compact-doi-prefix-250k.json).
