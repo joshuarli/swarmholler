@@ -4,12 +4,16 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from typing import TypeAlias
 from unittest.mock import patch
 
 import archive_map
 
 
-def bencode(obj):
+BencodeValue: TypeAlias = int | bytes | list["BencodeValue"] | dict[bytes, "BencodeValue"]
+
+
+def bencode(obj: BencodeValue) -> bytes:
     if isinstance(obj, bytes):
         return str(len(obj)).encode() + b":" + obj
     if isinstance(obj, int):
@@ -29,7 +33,7 @@ class ReverseIndex(unittest.TestCase):
         self.digest = "abc0" * 8
         h = self.digest.encode()
         names = [b"notes", b"prefix_" + h.upper() + b".PDF", h, h + b"." + h]
-        info = {
+        info: dict[bytes, BencodeValue] = {
             b"name": b"items",
             b"piece length": 16384,
             b"pieces": hashlib.sha1(b"1234").digest(),
