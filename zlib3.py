@@ -149,7 +149,10 @@ def map_files(source, inventory):
         raise ValueError("Missing zlib3_files release names")
     with tempfile.TemporaryDirectory(dir=DB.parent) as tmp:
         work = Path(tmp) / target.name
-        with closing(sqlite3.connect(work)) as db:
+        # URI handling must be enabled on the connection for ATTACH, even
+        # on SQLite builds that default it off. Both paths are local and
+        # Path.as_uri escapes URI metacharacters before fixed options.
+        with closing(sqlite3.connect(work.resolve().as_uri() + "?mode=rwc", uri=True)) as db:
             db.execute(
                 "attach database ? as catalog", (DB.as_uri() + "?mode=ro&immutable=1",)
             )

@@ -12,7 +12,9 @@ class ZlibTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        path = Path(tmp.name) / "sample.db"
+        folder = Path(tmp.name) / "metadata?#%"
+        folder.mkdir()
+        path = folder / "sample.db"
         self.enterContext(patch.object(zlib3, "DB", path))
         with closing(sqlite3.connect(path)) as db:
             db.executescript(zlib3.CREATE)
@@ -62,7 +64,9 @@ class ZlibTest(unittest.TestCase):
         inventory.write_text(json.dumps([{"display_name": name, "btih": "a" * 40}]))
         with gzip.open(source, "wb") as f:
             f.write(header + row)
+        original_catalog = zlib3.DB.read_bytes()
         zlib3.map_files(source, inventory)
+        self.assertEqual(zlib3.DB.read_bytes(), original_catalog)
         linked = zlib3.search("zlib3:123")[0]
         self.assertEqual(linked["md5"], "ab" * 16)
         self.assertEqual(linked["file_aacid"], key)
