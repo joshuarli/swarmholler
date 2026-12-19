@@ -6,9 +6,33 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from typing import NotRequired, TypedDict
 from unittest.mock import patch
 
 import native_aa as aa
+
+
+class SampleFile(TypedDict):
+    title_best: str
+    author_best: str
+    identifiers_unified: dict[str, list[str]]
+    classifications_unified: NotRequired[dict[str, list[str]]]
+
+
+class SampleLink(TypedDict):
+    source_type: str
+    source_record: dict[str, str | int]
+
+
+class SampleSource(TypedDict):
+    file_unified_data: SampleFile
+    additional_SLOW_DATA_IMPORTS_FOR_DUMPS: NotRequired[dict[str, list[dict[str, str | int]]]]
+    source_records: NotRequired[list[SampleLink]]
+
+
+class SampleRecord(TypedDict):
+    _id: str
+    _source: SampleSource
 
 
 class NativeTest(unittest.TestCase):
@@ -17,7 +41,7 @@ class NativeTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.enterContext(patch.object(aa, "DB", self.root / "test.db"))
-        self.sample = {
+        self.sample: SampleRecord = {
             "_id": "md5:" + "c" * 32,
             "_source": {
                 "file_unified_data": {
@@ -38,7 +62,7 @@ class NativeTest(unittest.TestCase):
             },
         }
 
-    def shard(self, text):
+    def shard(self, text: str) -> Path:
         path = self.root / "data.gz"
         path.write_bytes(gzip.compress(text.encode()))
         return path
@@ -49,7 +73,11 @@ class NativeTest(unittest.TestCase):
         self.assertEqual(aa.add(p), 0)
         hit = aa.search(title="alg*", author="Noether")[0]
         self.assertEqual(hit["md5"], "c" * 32)
-        self.assertEqual(hit["torrent_paths"][0]["byte_offset"], 42)
+        self.assertEqual(
+            hit["torrent_paths"],
+            [{"torrent_path": "foo.torrent", "collection": "", "file_level1": "a.zip",
+              "file_level2": "b.pdf", "byte_offset": 42}],
+        )
         for term in (
             "https://doi.org/10.1234/TEST",
             "10.1234/ALT",
@@ -109,7 +137,11 @@ class NativeTest(unittest.TestCase):
         row = aa.search("c" * 32)[0]
         self.assertEqual(row["scimag_id"], 2430694)
         self.assertEqual(
-            [t["file_level1"] for t in row["torrent_paths"]], ["chosen", ""]
+            row["torrent_paths"],
+            [{"torrent_path": "a/demo.torrent", "collection": "", "file_level1": "chosen",
+              "file_level2": ""},
+             {"torrent_path": "a/other.torrent", "collection": "", "file_level1": "",
+              "file_level2": ""}],
         )
 
     def test_independent_shards(self):
@@ -264,7 +296,7 @@ class NativeTest(unittest.TestCase):
     def test_stream_admission_refuses_before_reading(self):
         name = "aarecords__0.json.gz"
         class ForbiddenRead:
-            def read(self, size):
+            def read(self, _size: int, /) -> bytes:
                 raise AssertionError("admission must reject before first read")
         for shard, digest, budget in [
             ("../aarecords__0.json.gz", "1"*64, 2**20),
@@ -295,26 +327,26 @@ class NativeTest(unittest.TestCase):
                              expected_sha256=hashlib.sha256(bad_trailer).hexdigest(), max_db_bytes=cap)
         self.assertEqual(list(self.root.iterdir()), [])
 
-        class ForwardOnly(io.BytesIO):
-            saw_eof = False
+        class ForwardOnly:
+            def __init__(self, data: bytes) -> None:
+                self.buffer = io.BytesIO(data)
+                self.saw_eof = False
 
-            def read(self, size):
+            def read(self, size: int, /) -> bytes:
                 if size < 0:
                     raise AssertionError("negative reads would materialize the input")
-                result = super().read(size)
+                result = self.buffer.read(size)
                 if not result and size > 0:
                     self.saw_eof = True
                 return result
-
-            def seek(self, *args):
-                raise AssertionError("gzip stream must not seek")
 
         source = ForwardOnly(payload)
         self.assertEqual(aa.import_stream(source, name,
                                          expected_sha256=hashlib.sha256(payload).hexdigest(),
                                          max_db_bytes=cap), 2)
         self.assertTrue(source.saw_eof)
-        self.assertEqual(source.tell(), len(payload))
+        self.assertFalse(source.buffer.closed)
+        self.assertEqual(source.buffer.tell(), len(payload))
         self.assertEqual(len(aa.search("Algebra")), 2)
 
     def test_stream_ignores_unpublished_stage_on_enospc(self):

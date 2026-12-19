@@ -221,29 +221,10 @@ def trial(index: Path, display: tuple[Path, Path], block: int, mode: str,
     )
 
 
-class ForwardGzipReader(io.RawIOBase):
-    """The gzip-facing IOBase adapter retains a forward-only input contract."""
-
-    def __init__(self, stream: IO[bytes]) -> None:
-        super().__init__()
-        self.source = stream
-        self.hash = sha256()
-
-    def readable(self) -> bool:
-        return True
-
-    def read(self, size: int = -1, /) -> bytes:
-        if size < 0:
-            raise ValueError("unbounded read is not supported")
-        chunk = self.source.read(size)
-        self.hash.update(chunk)
-        return chunk
-
-
 def direct_core(stream: IO[bytes], stage: Path, expected_sha256: str,
                 max_index_bytes: int, max_display_bytes: int) -> int:
     """Build an intentionally experimental index/display pair in one forward pass."""
-    source = ForwardGzipReader(stream)
+    source = native_aa.HashingReader(stream)
     rows: list[tuple[object, ...]] = []
     accepted = 0
     offset_file = stage / "display.offsets"

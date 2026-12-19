@@ -13,14 +13,17 @@ try:
 except ImportError:
     import gzip
 import hashlib
+import io
 import json
 import os
 import re
 import sqlite3
 import sys
 import tempfile
+from collections.abc import Callable, Generator
 from contextlib import closing, contextmanager
 from pathlib import Path
+from typing import IO, Protocol
 
 from catalog_query import match_expression
 
@@ -44,7 +47,7 @@ CREATE VIRTUAL TABLE terms USING fts5(title,author,content='items',
 
 
 @contextmanager
-def opened_source(path):
+def opened_source(path: Path) -> Generator[tuple[IO[bytes], str, os.stat_result], None, None]:
     """Keep checksumming and decoding on the same local file descriptor."""
     with path.open("rb") as source:
         before = os.fstat(source.fileno())
@@ -53,14 +56,26 @@ def opened_source(path):
         yield source, digest, before
 
 
-def unchanged_source(source, before):
+def unchanged_source(source: IO[bytes], before: os.stat_result) -> bool:
     after = os.fstat(source.fileno())
     return (before.st_size, before.st_mtime_ns, before.st_ctime_ns) == (
         after.st_size, after.st_mtime_ns, after.st_ctime_ns,
     )
 
 
-def decode_rows(stream, max_record_bytes):
+class ReadableBytes(Protocol):
+    """A source that supports bounded byte reads, even if it cannot seek."""
+
+    def read(self, size: int, /) -> bytes: ...
+
+
+class MetadataStream(ReadableBytes, Protocol):
+    """The additional line reads required by metadata decoding."""
+
+    def readline(self, size: int, /) -> bytes: ...
+
+
+def decode_rows(stream: MetadataStream, max_record_bytes: int):
     """JSONL is bounded per decoded record. Small fixture arrays are bounded in total."""
     if max_record_bytes < 1:
         raise ValueError("max_record_bytes must be positive")
@@ -80,13 +95,13 @@ def decode_rows(stream, max_record_bytes):
         yield loads(line)
 
 
-def rows(path, max_record_bytes=MAX_RECORD_BYTES):
+def rows(path: Path, max_record_bytes: int = MAX_RECORD_BYTES):
     with path.open("rb") as source, decoded(source, path) as stream:
         yield from decode_rows(stream, max_record_bytes)
 
 
 @contextmanager
-def decoded(source, path):
+def decoded(source: IO[bytes], path: Path):
     if path.suffix != ".gz":
         yield source
         return
@@ -171,7 +186,7 @@ def source_links(src, rid):
     return (next(iter(scimag)) if len(scimag) == 1 else None), files
 
 
-def record_key(key):
+def record_key(key: str) -> bytes | str:
     if re.fullmatch(r"(?:md5:)?[a-f0-9]{32}", key, re.I):
         return bytes.fromhex(key[-32:])
     if key.lower().startswith("doi:"):
@@ -179,12 +194,13 @@ def record_key(key):
     return key
 
 
-def ingest(db, path, max_record_bytes=MAX_RECORD_BYTES):
+def ingest(db: sqlite3.Connection, path: Path, max_record_bytes: int = MAX_RECORD_BYTES) -> int:
     with opened_source(path) as opened:
         return ingest_source(db, path, opened, max_record_bytes)
 
 
-def ingest_source(db, path, opened, max_record_bytes):
+def ingest_source(db: sqlite3.Connection, path: Path,
+                  opened: tuple[IO[bytes], str, os.stat_result], max_record_bytes: int) -> int:
     source, digest, before = opened
     with decoded(source, path) as stream:
         return ingest_records(
@@ -193,12 +209,13 @@ def ingest_source(db, path, opened, max_record_bytes):
         )
 
 
-def verify_unchanged(source, before):
+def verify_unchanged(source: IO[bytes], before: os.stat_result) -> None:
     if not unchanged_source(source, before):
         raise ValueError("Metadata input changed during import")
 
 
-def ingest_records(db, path, digest, records, verify_source):
+def ingest_records(db: sqlite3.Connection, path: Path, digest: str,
+                   records, verify_source: Callable[[], None]) -> int:
     if db.execute("SELECT 1 FROM shards WHERE sha256=?", (digest,)).fetchone():
         return 0
     releases = {
@@ -300,13 +317,14 @@ def databases():
     yield from sorted(DB.parent.glob(DB.name + ".*.db"))
 
 
-def check_shard_name(path):
+def check_shard_name(path: Path) -> None:
     if not re.fullmatch(r"aarecords(?:_journals)?__\d+\.json\.gz", path.name):
         raise ValueError("Unknown native export")
 
 
-def import_shard(path, *, expected_sha256=None, max_record_bytes=MAX_RECORD_BYTES,
-                 max_db_bytes=None, min_free_bytes=0):
+def import_shard(path: Path, *, expected_sha256: str | None = None,
+                 max_record_bytes: int = MAX_RECORD_BYTES, max_db_bytes: int | None = None,
+                 min_free_bytes: int = 0) -> int:
     """Build one immutable local shard; never delete the caller's input."""
     check_shard_name(path)
     with opened_source(path) as opened:
@@ -319,13 +337,17 @@ def import_shard(path, *, expected_sha256=None, max_record_bytes=MAX_RECORD_BYTE
         )
 
 
-class HashingReader:
+class HashingReader(io.RawIOBase):
     """A forward-only compressed-byte reader for GzipFile."""
-    def __init__(self, stream):
+    def __init__(self, stream: ReadableBytes) -> None:
+        super().__init__()
         self.source = stream
         self.hash = hashlib.sha256()
 
-    def read(self, size=-1):
+    def readable(self) -> bool:
+        return True
+
+    def read(self, size: int = -1) -> bytes:
         if size < 0:
             raise ValueError("Unbounded read is not supported")
         chunk = self.source.read(size)
@@ -333,8 +355,9 @@ class HashingReader:
         return chunk
 
 
-def import_stream(stream, name, *, expected_sha256, max_db_bytes,
-                  max_record_bytes=MAX_RECORD_BYTES, min_free_bytes=0):
+def import_stream(stream: ReadableBytes, name: str, *, expected_sha256: str | None,
+                  max_db_bytes: int | None, max_record_bytes: int = MAX_RECORD_BYTES,
+                  min_free_bytes: int = 0) -> int:
     """Authenticate a forward-only gzip input before the checked database is published."""
     path = Path(name)
     if path.name != name:
@@ -347,11 +370,11 @@ def import_stream(stream, name, *, expected_sha256, max_db_bytes,
     digest = expected_sha256.lower()
     source = HashingReader(stream)
 
-    def verify_source():
+    def verify_source() -> None:
         if source.hash.hexdigest() != digest:
             raise ValueError("Metadata SHA-256 does not match")
 
-    def ingest(db):
+    def ingest(db: sqlite3.Connection) -> int:
         # Use the stdlib here: the forward-only read contract does not
         # depend on how an optional accelerator implements seeking.
         with standard_gzip.GzipFile(fileobj=source, mode="rb") as parsed:
@@ -363,7 +386,8 @@ def import_stream(stream, name, *, expected_sha256, max_db_bytes,
     return build_shard(path, digest, max_db_bytes, min_free_bytes, ingest)
 
 
-def build_shard(path, digest, max_db_bytes, min_free_bytes, ingest):
+def build_shard(path: Path, digest: str, max_db_bytes: int | None, min_free_bytes: int,
+                ingest: Callable[[sqlite3.Connection], int]) -> int:
     if (max_db_bytes is not None and max_db_bytes <= 0) or min_free_bytes < 0:
         raise ValueError("Invalid database budget or free reserve")
     if min_free_bytes and max_db_bytes is None:
@@ -409,12 +433,12 @@ def build_shard(path, digest, max_db_bytes, min_free_bytes, ingest):
     return count
 
 
-def check_free_budget(database_bytes, reserve_bytes):
+def check_free_budget(database_bytes: int, reserve_bytes: int) -> None:
     if (database_bytes or reserve_bytes) and shutil.disk_usage(DB.parent).free < database_bytes + reserve_bytes:
         raise OSError("Insufficient free space for database limit and free reserve")
 
 
-def published_digest(name, digest):
+def published_digest(name: str, digest: str) -> bool:
     for path in databases():
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
             match = db.execute(
@@ -427,7 +451,7 @@ def published_digest(name, digest):
     return False
 
 
-def add(path):
+def add(path: str | os.PathLike[str]) -> int:
     path = Path(path)
     if DB.exists():
         with closing(sqlite3.connect(DB, timeout=60)) as db:
@@ -442,7 +466,7 @@ def add(path):
         return count
 
 
-def hit(db, row):
+def hit(db: sqlite3.Connection, row):
     rid = row["rid"]
     md5 = rid.hex() if isinstance(rid, bytes) else ""
     if md5:
@@ -483,7 +507,7 @@ def hit(db, row):
     }
 
 
-def search(q="", title="", author="", offset=0, limit=40):
+def search(q: str = "", title: str = "", author: str = "", offset: int = 0, limit: int = 40):
     result = []
     for path in databases():
         amount = limit + offset - len(result) if limit >= 0 else -1
@@ -493,10 +517,10 @@ def search(q="", title="", author="", offset=0, limit=40):
     return result[offset:] if limit < 0 else result[offset : offset + limit]
 
 
-def _query(path, q, title, author, offset, limit):
+def _query(path: Path, q: str, title: str, author: str, offset: int, limit: int):
     term = q.strip()
-    clauses = []
-    params = []
+    clauses: list[str] = []
+    params: list[str | bytes | int] = []
     doi = re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:)", "", term, flags=re.I)
     if re.fullmatch(r"10\.\d{4,9}/\S+", doi):
         clauses.append("items.rowid IN (SELECT item FROM dois WHERE doi=?)")
