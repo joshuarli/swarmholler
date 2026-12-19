@@ -86,3 +86,6 @@ replace the imports with skips, stubs, lax types, or unapproved wheels.
 Use [the benchmarks](../benchmarks/README.md) for synthetic performance
 and low-space exercises. Keep synthetic and properly licensed fixtures
 separate from any eventual bulk metadata acquisition.
+
+The [XSH port intake](xsh-port.md) records the upstream wheel/ABI gaps,
+Python surface inventory and matched promotion gates for the follow-up.
