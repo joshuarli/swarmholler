@@ -1,12 +1,12 @@
 """Synthetic, end-to-end compact-display experiment; never a product backend."""
 import argparse
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import closing
 import gzip
 from hashlib import sha256
 import io
-from itertools import islice
+from itertools import chain, islice
 import json
 from pathlib import Path
 import platform
@@ -21,7 +21,7 @@ import sys
 import tempfile
 import time
 from threading import Event, Thread
-from typing import BinaryIO
+from typing import IO
 import zlib
 
 import bench_native as bench
@@ -43,11 +43,11 @@ CREATE VIRTUAL TABLE terms USING fts5(title,author,content='',
 """
 
 
-def readonly(path):
+def readonly(path: Path) -> sqlite3.Connection:
     return sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
 
 
-def build_shadow(oracle, path, max_bytes):
+def build_shadow(oracle: Path, path: Path, max_bytes: int) -> int:
     start = time.perf_counter_ns()
     with closing(readonly(oracle)) as src, closing(sqlite3.connect(path)) as db, db:
         db.executescript("PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;")
@@ -71,7 +71,7 @@ def build_shadow(oracle, path, max_bytes):
     return time.perf_counter_ns()-start
 
 
-def build_display(oracle, root, rows_per_block, mode):
+def build_display(oracle: Path, root: Path, rows_per_block: int, mode: str) -> tuple[int, Path, Path]:
     start = time.perf_counter_ns()
     offset_file, blocks_file = root / "display.offsets", root / "display.blocks"
     with (closing(readonly(oracle)) as db, offset_file.open("xb") as table,
@@ -93,11 +93,13 @@ def build_display(oracle, root, rows_per_block, mode):
     return time.perf_counter_ns()-start, offset_file, blocks_file
 
 
-def shadow_query(index, display, rows_per_block, mode, q, title, author, offset, limit):
+def shadow_query(index: Path, display: tuple[Path, Path], rows_per_block: int, mode: str,
+                 q: str, title: str, author: str, offset: int, limit: int) -> list[Mapping[str, object]]:
     # Same query grammar and LIMIT placement as the production native shard.
     query_limit = limit + offset
     term = q.strip()
-    clauses, params = [], []
+    clauses: list[str] = []
+    params: list[str | bytes | int] = []
     doi = re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:)", "", term, flags=re.I)
     if re.fullmatch(r"10\.\d{4,9}/\S+", doi):
         clauses.append("items.rowid IN (SELECT item FROM dois WHERE doi=?)")
@@ -126,7 +128,7 @@ def shadow_query(index, display, rows_per_block, mode, q, title, author, offset,
         )
         # Cache blocks for one top-k request, never across timed requests.
         decoded = {}
-        hits = []
+        hits: list[Mapping[str, object]] = []
         for rowid, rid in islice(matches, offset, None):
             block, local = divmod(rowid-1, rows_per_block)
             if block not in decoded:
@@ -142,7 +144,7 @@ def shadow_query(index, display, rows_per_block, mode, q, title, author, offset,
         return hits
 
 
-def cases():
+def cases() -> list[tuple[str, str, str, str, int, int]]:
     public = [(name, q, title, author, 0, 20) for name, q, title, author, _ in bench.GOLDEN]
     return public + [
         ("broad", "", "forest", "", 0, 20),
@@ -161,24 +163,26 @@ def cases():
     ]
 
 
-def percentile(values, percent):
+def percentile(values: list[int], percent: int) -> int:
     seq = sorted(values)
     return seq[(len(seq)*percent+99)//100-1]
 
 
-def summary(values):
+def summary(values: list[int]) -> dict[str, int]:
     return {f"p{p}_ns": percentile(values, p) for p in (50, 95, 99)}
 
 
-def trial(index, display, block, mode, reps):
+def trial(index: Path, display: tuple[Path, Path], block: int, mode: str,
+          reps: int) -> dict[str, object]:
     tests = cases()
     results = {}
     parity = sha256()
-    baseline, prototype = defaultdict(list), defaultdict(list)
+    baseline: dict[str, list[int]] = defaultdict(list)
+    prototype: dict[str, list[int]] = defaultdict(list)
     # First run prewarms both paths, establishes exact ordered hit parity.
-    for name, *args in tests:
-        expected = native_aa.search(*args)
-        actual = shadow_query(index, display, block, mode, *args)
+    for name, q, title, author, offset, limit in tests:
+        expected = native_aa.search(q, title, author, offset, limit)
+        actual = shadow_query(index, display, block, mode, q, title, author, offset, limit)
         if expected != actual:
             raise ValueError(f"ordered hit mismatch on {name}")
         results[name] = expected
@@ -187,21 +191,21 @@ def trial(index, display, block, mode, reps):
     if sum(len(hits) >= 20 for hits in results.values()) < 7:
         raise ValueError("benchmark lacks broad top-k positives")
     for i in range(reps):
-        for j, (name, *args) in enumerate(tests):
-            arms = [
-                (baseline, lambda: native_aa.search(*args)),
-                (prototype, lambda: shadow_query(index, display, block, mode, *args)),
-            ]
+        for j, (name, q, title, author, offset, limit) in enumerate(tests):
+            arms = [(baseline, False), (prototype, True)]
             if (i+j) % 2:
                 arms.reverse()
-            for metric, execute in arms:
+            for metric, compact in arms:
                 then = time.perf_counter_ns()
-                hits = execute()
+                if compact:
+                    hits = shadow_query(index, display, block, mode, q, title, author, offset, limit)
+                else:
+                    hits = native_aa.search(q, title, author, offset, limit)
                 metric[name].append(time.perf_counter_ns()-then)
                 if hits != results[name]:
                     raise ValueError(f"result drift on {name}")
-    all_b = sum(baseline.values(), [])
-    all_p = sum(prototype.values(), [])
+    all_b = list(chain.from_iterable(baseline.values()))
+    all_p = list(chain.from_iterable(prototype.values()))
     top = [name for name, hits in results.items() if len(hits) >= 20 and name != "many-results"]
     return dict(
         cases=len(tests), repeats=reps, samples_per_arm=len(all_b),
@@ -210,17 +214,36 @@ def trial(index, display, block, mode, reps):
                       sqlite=summary(baseline[name]), compact=summary(prototype[name]))
                  for name, *_ in tests],
         sqlite_mixed=summary(all_b), compact_mixed=summary(all_p),
-        sqlite_top20_positive=summary(sum((baseline[name] for name in top), [])),
-        compact_top20_positive=summary(sum((prototype[name] for name in top), [])),
+        sqlite_top20_positive=summary(list(chain.from_iterable(baseline[name] for name in top))),
+        compact_top20_positive=summary(list(chain.from_iterable(prototype[name] for name in top))),
         median_paired_ratio=statistics.median(p/b for p,b in zip(all_p,all_b,strict=True)),
         parity_sha256=parity.hexdigest(),
     )
 
 
-def direct_core(stream: BinaryIO, stage: Path, expected_sha256: str,
+class ForwardGzipReader(io.RawIOBase):
+    """The gzip-facing IOBase adapter retains a forward-only input contract."""
+
+    def __init__(self, stream: IO[bytes]) -> None:
+        super().__init__()
+        self.source = stream
+        self.hash = sha256()
+
+    def readable(self) -> bool:
+        return True
+
+    def read(self, size: int = -1, /) -> bytes:
+        if size < 0:
+            raise ValueError("unbounded read is not supported")
+        chunk = self.source.read(size)
+        self.hash.update(chunk)
+        return chunk
+
+
+def direct_core(stream: IO[bytes], stage: Path, expected_sha256: str,
                 max_index_bytes: int, max_display_bytes: int) -> int:
     """Build an intentionally experimental index/display pair in one forward pass."""
-    source = native_aa.HashingReader(stream)
+    source = ForwardGzipReader(stream)
     rows: list[tuple[object, ...]] = []
     accepted = 0
     offset_file = stage / "display.offsets"
@@ -321,7 +344,7 @@ def direct_core(stream: BinaryIO, stage: Path, expected_sha256: str,
     return accepted
 
 
-def build_direct(stream: BinaryIO, destination: Path, digest: str,
+def build_direct(stream: IO[bytes], destination: Path, digest: str,
                  max_index_bytes: int, max_display_bytes: int) -> int:
     # One writer in its own benchmark root. Never exposes a partially written
     # directory to readers, but does not claim concurrent/power-loss support.
@@ -381,7 +404,7 @@ def confirm_prepublication_refusal(root: Path) -> tuple[list[str], list[str]]:
     return result, ["members-and-padding-admitted"]
 
 
-def checked_producer[T](count: int, ingest: Callable[[BinaryIO], T]) -> T:
+def checked_producer[T](count: int, ingest: Callable[[IO[bytes]], T]) -> T:
     producer_script = Path(__file__).resolve().parents[1] / "bench_stream.py"
     with subprocess.Popen([sys.executable, "-B", str(producer_script), "_produce", str(count)],
                           stdout=subprocess.PIPE) as producer:
@@ -455,6 +478,8 @@ def compare_direct(args: argparse.Namespace) -> None:
             accepted = checked_producer(args.rows, lambda source: native_aa.import_stream(
                 source, shard_name, expected_sha256=digest, max_db_bytes=limit,
             ))
+            if not isinstance(accepted, int):
+                raise AssertionError("SQLite import did not return a record count")
             build_shadow(reference_db, shadow_db, limit)
             _, table, display = build_display(reference_db, left, 32, "jsonl")
             return accepted, (table, display)
@@ -496,7 +521,7 @@ def compare_direct(args: argparse.Namespace) -> None:
             json.dump(receipt, sink, indent=2, sort_keys=True)
             sink.write("\n")
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
@@ -531,7 +556,8 @@ def main():
         for size, mode in layouts:
             variant = root / f"{size}-{mode}"
             variant.mkdir()
-            comp_ns, *files = build_display(oracle, variant, size, mode)
+            comp_ns, table, payload = build_display(oracle, variant, size, mode)
+            files = (table, payload)
             report = trial(index, files, size, mode, args.repeats)
             display_total = sum(p.stat().st_blocks*512 for p in files)
             trials.append(dict(report, rows_per_block=size, display_encoding=mode,

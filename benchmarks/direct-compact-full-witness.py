@@ -1,22 +1,21 @@
 import errno
 import json
 from pathlib import Path
-from importlib.machinery import SourceFileLoader
-from importlib.util import module_from_spec, spec_from_loader
-loader = SourceFileLoader("spike", "benchmarks/display-query-spike.py")
-spec = spec_from_loader(loader.name, loader)
-if spec is None:
-    raise RuntimeError("could not load the compact benchmark")
-spike = module_from_spec(spec)
-loader.exec_module(spike)
+from importlib import import_module
+from typing import IO
+
+spike = import_module("display-query-spike")
 work = Path("/tmp")
 target = work / "catalog"
 if spike.shutil.disk_usage(work).total != 8 * 1024**2 or any(work.iterdir()):
     raise RuntimeError("requires a new disposable 8 MiB tmpfs")
-def ingest(stream):
+def ingest(stream: IO[bytes]) -> int:
     reference = json.loads(Path("benchmarks/display-query-end-to-end.json").read_text())
     fixture = reference["forward"]["fixture"]
-    return spike.build_direct(stream, target, fixture["gzip_sha256"], 128*1024**2, 64*1024**2)
+    accepted = spike.build_direct(stream, target, fixture["gzip_sha256"], 128*1024**2, 64*1024**2)
+    if not isinstance(accepted, int):
+        raise RuntimeError("compact build did not return a record count")
+    return accepted
 try:
     spike.checked_producer(250_000, ingest)
 except OSError as error:

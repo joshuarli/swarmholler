@@ -274,6 +274,15 @@ strictly size-limited tmpfs (not the host's scratch or root filesystem):
       python3 -B benchmarks/direct-compact-full-witness.py
 
 [Raw build/order, parity and latency receipts](direct-compact-250k.json).
+Those timings identify the original measured implementation in commit
+`2f760a392d1ab4fd3d2c80db29e943c0db82b289`. After strict Python cleanup,
+a separate 250k run retained the exact ordered-result fingerprint and
+allocated bytes. The locked fleet CPython 3.15.1 / SQLite 3.53.1 also
+qualified the complete experimental path on a [separate 10k smoke
+fixture](direct-compact-owned-python-10k.json): 9,952 accepted, 1,050
+ordered-hit comparisons across both arms, and all six admission/refusal
+checks plus concatenated gzip succeeded. That is a runtime compatibility
+smoke, not a replacement for the larger timing measurement.
 Next gate: a traceable, representative licensed metadata sample,
 real dictionary/DOI/posting component measurements and multi-shard
 validation. No bulk input or product promotion.

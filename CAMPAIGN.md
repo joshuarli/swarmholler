@@ -26,6 +26,9 @@ Make the largest practical local catalog fit on a laptop with very limited free 
   research-only 250k synthetic experiment: 100.28 MB to 40.04 MB sampled peak,
   identical ordered results, and rollback on an exhausted 8 MiB scratch mount.
   The compact format remains unpromoted (160.9 B/row versus the 100 B goal).
+- Fleet-pinned Buildlib development inputs restore on native Linux x86-64
+  musl; the offline gate is green. Whole-repository strict lint/types and
+  platform/fleet onboarding remain open; see [development](docs/development.md).
 - Still open: a pinned lawfully redistributable sample, representative
   10M and macOS/APFS tests, true cold-disk and whole-filesystem limits,
   restartable in-progress segments, cross-shard format optimization and

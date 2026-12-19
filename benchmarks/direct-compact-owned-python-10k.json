@@ -1,0 +1,707 @@
+{
+  "accepted": 9952,
+  "avoided_sampled_bytes": 2420736,
+  "build_order": [
+    "staged",
+    "direct"
+  ],
+  "direct": {
+    "elapsed_ns": 752999471,
+    "installed_bytes": 1626112,
+    "peak_allocated_bytes": 1626112,
+    "peak_logical_bytes": 1618976,
+    "search": {
+      "cases": 21,
+      "compact_mixed": {
+        "p50_ns": 1032124,
+        "p95_ns": 2414426,
+        "p99_ns": 2777945
+      },
+      "compact_top20_positive": {
+        "p50_ns": 1504692,
+        "p95_ns": 2330703,
+        "p99_ns": 2468987
+      },
+      "exact_hit_comparisons": 525,
+      "median_paired_ratio": 1.274024575034221,
+      "parity_sha256": "867ef95841906d59214ae3d83d2cbf432e5bf36fd4d43e26ce9109e054c1c8b4",
+      "queries": [
+        {
+          "compact": {
+            "p50_ns": 629281,
+            "p95_ns": 821901,
+            "p99_ns": 947144
+          },
+          "hit_count": 1,
+          "name": "exact",
+          "sqlite": {
+            "p50_ns": 502053,
+            "p95_ns": 894611,
+            "p99_ns": 1176475
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 611305,
+            "p95_ns": 802287,
+            "p99_ns": 874447
+          },
+          "hit_count": 1,
+          "name": "doi",
+          "sqlite": {
+            "p50_ns": 518475,
+            "p95_ns": 664354,
+            "p99_ns": 817860
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 840668,
+            "p95_ns": 1226501,
+            "p99_ns": 1393724
+          },
+          "hit_count": 2,
+          "name": "editions",
+          "sqlite": {
+            "p50_ns": 732659,
+            "p95_ns": 1170281,
+            "p99_ns": 1201338
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 858537,
+            "p95_ns": 1269891,
+            "p99_ns": 2060367
+          },
+          "hit_count": 2,
+          "name": "field_prefix",
+          "sqlite": {
+            "p50_ns": 693500,
+            "p95_ns": 930665,
+            "p99_ns": 1050718
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 817495,
+            "p95_ns": 1356553,
+            "p99_ns": 1442506
+          },
+          "hit_count": 1,
+          "name": "unicode",
+          "sqlite": {
+            "p50_ns": 672937,
+            "p95_ns": 1017238,
+            "p99_ns": 1108348
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 746595,
+            "p95_ns": 1063141,
+            "p99_ns": 1104268
+          },
+          "hit_count": 1,
+          "name": "diacritics",
+          "sqlite": {
+            "p50_ns": 703040,
+            "p95_ns": 930667,
+            "p99_ns": 950276
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 10663,
+            "p95_ns": 55016,
+            "p99_ns": 144986
+          },
+          "hit_count": 0,
+          "name": "empty",
+          "sqlite": {
+            "p50_ns": 72704,
+            "p95_ns": 254935,
+            "p99_ns": 627740
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 560864,
+            "p95_ns": 1002290,
+            "p99_ns": 1156013
+          },
+          "hit_count": 0,
+          "name": "miss",
+          "sqlite": {
+            "p50_ns": 749367,
+            "p95_ns": 1041114,
+            "p99_ns": 1052167
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 1150620,
+            "p95_ns": 1484247,
+            "p99_ns": 1666833
+          },
+          "hit_count": 20,
+          "name": "broad",
+          "sqlite": {
+            "p50_ns": 736229,
+            "p95_ns": 1013454,
+            "p99_ns": 1074247
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 1108239,
+            "p95_ns": 1452257,
+            "p99_ns": 1467856
+          },
+          "hit_count": 20,
+          "name": "broad-offset-20",
+          "sqlite": {
+            "p50_ns": 926796,
+            "p95_ns": 1511476,
+            "p99_ns": 2215253
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 1279831,
+            "p95_ns": 1889777,
+            "p99_ns": 1947928
+          },
+          "hit_count": 20,
+          "name": "broad-offset-200",
+          "sqlite": {
+            "p50_ns": 2526912,
+            "p95_ns": 3036561,
+            "p99_ns": 3165373
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 1327170,
+            "p95_ns": 1707912,
+            "p99_ns": 2457535
+          },
+          "hit_count": 20,
+          "name": "multitoken",
+          "sqlite": {
+            "p50_ns": 777564,
+            "p95_ns": 1122175,
+            "p99_ns": 1196932
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 1728674,
+            "p95_ns": 2415713,
+            "p99_ns": 2725635
+          },
+          "hit_count": 20,
+          "name": "combined",
+          "sqlite": {
+            "p50_ns": 865801,
+            "p95_ns": 1209012,
+            "p99_ns": 1226808
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 1845897,
+            "p95_ns": 2393810,
+            "p99_ns": 2823916
+          },
+          "hit_count": 20,
+          "name": "unicode-broad",
+          "sqlite": {
+            "p50_ns": 810618,
+            "p95_ns": 1114495,
+            "p99_ns": 1149287
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 1765909,
+            "p95_ns": 2177602,
+            "p99_ns": 2331802
+          },
+          "hit_count": 20,
+          "name": "arabic-broad",
+          "sqlite": {
+            "p50_ns": 862260,
+            "p95_ns": 1209520,
+            "p99_ns": 1237165
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 1401736,
+            "p95_ns": 1791586,
+            "p99_ns": 1883565
+          },
+          "hit_count": 20,
+          "name": "latin-diacritics-broad",
+          "sqlite": {
+            "p50_ns": 878438,
+            "p95_ns": 1170355,
+            "p99_ns": 1226697
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 1966418,
+            "p95_ns": 2347224,
+            "p99_ns": 2468987
+          },
+          "hit_count": 20,
+          "name": "shared-doi",
+          "sqlite": {
+            "p50_ns": 698884,
+            "p95_ns": 969242,
+            "p99_ns": 1186426
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 877105,
+            "p95_ns": 1108774,
+            "p99_ns": 3347983
+          },
+          "hit_count": 1,
+          "name": "exact-with-field",
+          "sqlite": {
+            "p50_ns": 714539,
+            "p95_ns": 1308815,
+            "p99_ns": 1593359
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 581631,
+            "p95_ns": 803613,
+            "p99_ns": 888463
+          },
+          "hit_count": 0,
+          "name": "exact-field-miss",
+          "sqlite": {
+            "p50_ns": 692172,
+            "p95_ns": 1522150,
+            "p99_ns": 1524828
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 735858,
+            "p95_ns": 1317366,
+            "p99_ns": 1331174
+          },
+          "hit_count": 1,
+          "name": "edition-page",
+          "sqlite": {
+            "p50_ns": 610758,
+            "p95_ns": 1047073,
+            "p99_ns": 1257838
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 2548369,
+            "p95_ns": 3086429,
+            "p99_ns": 3452112
+          },
+          "hit_count": 100,
+          "name": "many-results",
+          "sqlite": {
+            "p50_ns": 1502985,
+            "p95_ns": 2264475,
+            "p99_ns": 2723789
+          }
+        }
+      ],
+      "repeats": 24,
+      "samples_per_arm": 504,
+      "sqlite_mixed": {
+        "p50_ns": 776195,
+        "p95_ns": 2215253,
+        "p99_ns": 2840139
+      },
+      "sqlite_top20_positive": {
+        "p50_ns": 862260,
+        "p95_ns": 2647136,
+        "p99_ns": 2988348
+      }
+    }
+  },
+  "fixture": {
+    "author_bytes": 169134,
+    "distinct_authors_in_first_10k": 4811,
+    "doi_entries": 6786,
+    "gzip_sha256": "7de199e0f06f1cf851c961e70e4cffe9331a3339f74bb1f6034a28ed4b686e2c",
+    "jsonl_bytes": 3864721,
+    "jsonl_sha256": "dc18b55613670830f8cb0d2d154bf9e9a58fcaf7b9584350e925930d7dc6073d",
+    "languages": {
+      "ara": 699,
+      "deu": 871,
+      "eng": 5492,
+      "fra": 1211,
+      "jpn": 793,
+      "spa": 934
+    },
+    "largest_record": 1273,
+    "missing_author": 1020,
+    "missing_year": 869,
+    "rows": 10000,
+    "seed": 414251,
+    "title_bytes": 652483
+  },
+  "negatives": [
+    "corrupt-trailer",
+    "wrong-digest",
+    "truncated-gzip",
+    "index-limit",
+    "display-limit",
+    "existing-output-refused"
+  ],
+  "platform": "Linux-6.18.64-x86_64-with-musl1",
+  "positives": [
+    "members-and-padding-admitted"
+  ],
+  "python": "3.15.1 (main) [Clang 23.1.5 ] [python-build x86_64-unknown-linux-musl: OpenSSL-free TLS+hashing (RTLS/rustls-graviola), mimalloc static, ThinLTO; src 6f7c0d46e2ed; github.com/joshuarli/python-build/releases]",
+  "schema": 1,
+  "scope": "Synthetic benchmark only. Both arms read the same independently SHA-256-verified pipe. Direct index/display writes occur in one pass; normal SQLite is still the product.",
+  "sqlite": "3.53.1",
+  "staged": {
+    "elapsed_ns": 949598599,
+    "installed_bytes": 1626112,
+    "peak_allocated_bytes": 4046848,
+    "peak_logical_bytes": 4043649,
+    "search": {
+      "cases": 21,
+      "compact_mixed": {
+        "p50_ns": 1039444,
+        "p95_ns": 2419111,
+        "p99_ns": 3277996
+      },
+      "compact_top20_positive": {
+        "p50_ns": 1531752,
+        "p95_ns": 2297539,
+        "p99_ns": 3574025
+      },
+      "exact_hit_comparisons": 525,
+      "median_paired_ratio": 1.287082104662184,
+      "parity_sha256": "867ef95841906d59214ae3d83d2cbf432e5bf36fd4d43e26ce9109e054c1c8b4",
+      "queries": [
+        {
+          "compact": {
+            "p50_ns": 611608,
+            "p95_ns": 782692,
+            "p99_ns": 1066514
+          },
+          "hit_count": 1,
+          "name": "exact",
+          "sqlite": {
+            "p50_ns": 496457,
+            "p95_ns": 759567,
+            "p99_ns": 1556826
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 614993,
+            "p95_ns": 838112,
+            "p99_ns": 850266
+          },
+          "hit_count": 1,
+          "name": "doi",
+          "sqlite": {
+            "p50_ns": 561730,
+            "p95_ns": 679351,
+            "p99_ns": 814000
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 870718,
+            "p95_ns": 1244529,
+            "p99_ns": 1554026
+          },
+          "hit_count": 2,
+          "name": "editions",
+          "sqlite": {
+            "p50_ns": 692943,
+            "p95_ns": 1265153,
+            "p99_ns": 1591087
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 747349,
+            "p95_ns": 1259965,
+            "p99_ns": 1450815
+          },
+          "hit_count": 2,
+          "name": "field_prefix",
+          "sqlite": {
+            "p50_ns": 657598,
+            "p95_ns": 1371783,
+            "p99_ns": 1951390
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 744075,
+            "p95_ns": 1180530,
+            "p99_ns": 1278356
+          },
+          "hit_count": 1,
+          "name": "unicode",
+          "sqlite": {
+            "p50_ns": 674175,
+            "p95_ns": 888583,
+            "p99_ns": 1484905
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 749094,
+            "p95_ns": 1143552,
+            "p99_ns": 1190494
+          },
+          "hit_count": 1,
+          "name": "diacritics",
+          "sqlite": {
+            "p50_ns": 688464,
+            "p95_ns": 1146178,
+            "p99_ns": 1237500
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 14088,
+            "p95_ns": 18847,
+            "p99_ns": 523440
+          },
+          "hit_count": 0,
+          "name": "empty",
+          "sqlite": {
+            "p50_ns": 68512,
+            "p95_ns": 150182,
+            "p99_ns": 180006
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 538759,
+            "p95_ns": 734988,
+            "p99_ns": 847345
+          },
+          "hit_count": 0,
+          "name": "miss",
+          "sqlite": {
+            "p50_ns": 665428,
+            "p95_ns": 988409,
+            "p99_ns": 1136809
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 1199097,
+            "p95_ns": 1828090,
+            "p99_ns": 2380772
+          },
+          "hit_count": 20,
+          "name": "broad",
+          "sqlite": {
+            "p50_ns": 767082,
+            "p95_ns": 1076779,
+            "p99_ns": 1205403
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 1137189,
+            "p95_ns": 1526523,
+            "p99_ns": 1689530
+          },
+          "hit_count": 20,
+          "name": "broad-offset-20",
+          "sqlite": {
+            "p50_ns": 883762,
+            "p95_ns": 1380946,
+            "p99_ns": 1533685
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 1294080,
+            "p95_ns": 1842074,
+            "p99_ns": 3731148
+          },
+          "hit_count": 20,
+          "name": "broad-offset-200",
+          "sqlite": {
+            "p50_ns": 2535279,
+            "p95_ns": 3616112,
+            "p99_ns": 4940253
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 1324501,
+            "p95_ns": 1620470,
+            "p99_ns": 4278303
+          },
+          "hit_count": 20,
+          "name": "multitoken",
+          "sqlite": {
+            "p50_ns": 782877,
+            "p95_ns": 1048867,
+            "p99_ns": 1347890
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 1719548,
+            "p95_ns": 2150410,
+            "p99_ns": 3574025
+          },
+          "hit_count": 20,
+          "name": "combined",
+          "sqlite": {
+            "p50_ns": 845345,
+            "p95_ns": 1102251,
+            "p99_ns": 1321332
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 1878896,
+            "p95_ns": 2456577,
+            "p99_ns": 2845830
+          },
+          "hit_count": 20,
+          "name": "unicode-broad",
+          "sqlite": {
+            "p50_ns": 818870,
+            "p95_ns": 1136412,
+            "p99_ns": 1887195
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 1660895,
+            "p95_ns": 2221438,
+            "p99_ns": 2899047
+          },
+          "hit_count": 20,
+          "name": "arabic-broad",
+          "sqlite": {
+            "p50_ns": 814708,
+            "p95_ns": 1249727,
+            "p99_ns": 1292614
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 1452214,
+            "p95_ns": 1812734,
+            "p99_ns": 2690934
+          },
+          "hit_count": 20,
+          "name": "latin-diacritics-broad",
+          "sqlite": {
+            "p50_ns": 779269,
+            "p95_ns": 1159163,
+            "p99_ns": 1176361
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 1845274,
+            "p95_ns": 2297539,
+            "p99_ns": 3156200
+          },
+          "hit_count": 20,
+          "name": "shared-doi",
+          "sqlite": {
+            "p50_ns": 665786,
+            "p95_ns": 945642,
+            "p99_ns": 961469
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 785961,
+            "p95_ns": 993783,
+            "p99_ns": 1115838
+          },
+          "hit_count": 1,
+          "name": "exact-with-field",
+          "sqlite": {
+            "p50_ns": 759305,
+            "p95_ns": 978720,
+            "p99_ns": 1009830
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 627549,
+            "p95_ns": 882988,
+            "p99_ns": 2340735
+          },
+          "hit_count": 0,
+          "name": "exact-field-miss",
+          "sqlite": {
+            "p50_ns": 627501,
+            "p95_ns": 1074837,
+            "p99_ns": 1122483
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 709201,
+            "p95_ns": 966782,
+            "p99_ns": 1174405
+          },
+          "hit_count": 1,
+          "name": "edition-page",
+          "sqlite": {
+            "p50_ns": 581723,
+            "p95_ns": 724791,
+            "p99_ns": 981865
+          }
+        },
+        {
+          "compact": {
+            "p50_ns": 2474499,
+            "p95_ns": 3332823,
+            "p99_ns": 5666716
+          },
+          "hit_count": 100,
+          "name": "many-results",
+          "sqlite": {
+            "p50_ns": 1510507,
+            "p95_ns": 1837826,
+            "p99_ns": 2293554
+          }
+        }
+      ],
+      "repeats": 24,
+      "samples_per_arm": 504,
+      "sqlite_mixed": {
+        "p50_ns": 762343,
+        "p95_ns": 1951390,
+        "p99_ns": 2989334
+      },
+      "sqlite_top20_positive": {
+        "p50_ns": 845345,
+        "p95_ns": 2601431,
+        "p99_ns": 3211427
+      }
+    }
+  },
+  "zero_input_staging_in_both_arms": true
+}
