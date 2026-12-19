@@ -1,4 +1,5 @@
 import gzip
+import hashlib
 import json
 import tempfile
 import unittest
@@ -172,3 +173,55 @@ class NativeTest(unittest.TestCase):
         self.assertEqual(
             files, {"ia.torrent": {"ia-file"}, "upload.torrent": {"correct"}}
         )
+
+    def test_local_shard_replay_and_conflicting_source(self):
+        path = self.root / "aarecords__0.json.gz"
+        path.write_bytes(gzip.compress((json.dumps(self.sample) + "\n").encode()))
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        self.assertEqual(aa.import_shard(path, expected_sha256=digest), 1)
+        self.assertEqual(aa.import_shard(path, expected_sha256=digest), 0)
+        self.assertEqual(len(list(aa.databases())), 1)
+        self.sample["_id"] = "md5:" + "d" * 32
+        path.write_bytes(gzip.compress((json.dumps(self.sample) + "\n").encode()))
+        with self.assertRaisesRegex(ValueError, "Different metadata"):
+            aa.import_shard(path)
+        self.assertEqual(len(aa.search("Algebra")), 1)
+        self.assertTrue(path.is_file())
+
+    def test_shard_budget_failure_keeps_existing_database(self):
+        first = self.root / "aarecords__0.json.gz"
+        first.write_bytes(gzip.compress((json.dumps(self.sample) + "\n").encode()))
+        self.assertEqual(aa.import_shard(first, max_db_bytes=1024**2), 1)
+        known_good = aa.DB.read_bytes()
+        second = self.root / "aarecords__1.json.gz"
+        self.sample["_id"] = "md5:" + "b" * 32
+        second.write_bytes(gzip.compress((json.dumps(self.sample) + "\n").encode()))
+        with self.assertRaisesRegex(OSError, "limit or filesystem full"):
+            aa.import_shard(second, max_db_bytes=4096)
+        with self.assertRaisesRegex(OSError, "Insufficient free space"):
+            aa.import_shard(second, max_db_bytes=1024**2, min_free_bytes=10**15)
+        self.assertEqual(aa.DB.read_bytes(), known_good)
+        self.assertEqual(list(aa.databases()), [aa.DB])
+        self.assertEqual(len(aa.search("Algebra")), 1)
+        self.assertTrue(second.is_file())
+        self.assertEqual(aa.import_shard(second, max_db_bytes=1024**2), 1)
+        self.assertEqual(len(aa.search("Algebra")), 2)
+
+    def test_opt_in_limits_and_truncated_input_do_not_publish(self):
+        path = self.root / "aarecords__0.json.gz"
+        valid = gzip.compress((json.dumps(self.sample) + "\n").encode())
+        path.write_bytes(valid)
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            aa.import_shard(path, expected_sha256="0" * 64)
+        with self.assertRaisesRegex(ValueError, "record exceeds"):
+            aa.import_shard(path, max_record_bytes=32)
+        path.write_bytes(gzip.compress(("[\n" + json.dumps(self.sample) + "\n]").encode()))
+        with self.assertRaisesRegex(ValueError, "array exceeds"):
+            aa.import_shard(path, max_record_bytes=len(json.dumps(self.sample)) + 1)
+        path.write_bytes(valid[:-1])
+        with self.assertRaises(EOFError):
+            aa.import_shard(path)
+        self.assertFalse(aa.DB.exists())
+        self.assertEqual(list(self.root.iterdir()), [path])
+        path.write_bytes(valid)
+        self.assertEqual(aa.import_shard(path), 1)
