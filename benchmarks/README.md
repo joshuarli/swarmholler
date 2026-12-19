@@ -158,7 +158,7 @@ display fields plus a 12-byte per-block offset table used 10.26–14.75 MB
 versus 40.80 MB of SQLite item-table pages. Retaining the existing index
 and identifier allocations in the estimate gives **29.56–34.05 MB** versus
 60.09 MB installed, or **43–51%** lower by component accounting. A
-**64-row** block is the next prototype candidate: 32.31 MB illustrative
+**64-row** block was the starting candidate for the follow-up below: 32.31 MB illustrative
 total and 0.30 ms sampled p95 random display decode. Each variant compared
 512 actual reconstructed display rows to SQLite; these isolated reads
 were about 9–33x slower than the SQLite comparator, and timings were not
@@ -170,3 +170,53 @@ before treating the estimate as a built search index.
 
     PYTHONPATH=. python3 -B benchmarks/display-block-spike.py \
       --workspace /path/to/test-filesystem --output /tmp/swarm-display.json
+
+## End-to-end compressed-display follow-up, still experimental
+
+This follow-up builds actual compact files: a SQLite index with ID/DOI
+lookups and contentless FTS, plus compressed display and offset files.
+It does not just subtract the old item table. After querying the compact
+index, it decodes and assembles the same result shape using the existing
+hit mapper. It checks complete ordered hit lists against public
+native_aa.search for 21 cases including exact IDs/DOI, Unicode and
+diacritics, duplicate editions, many matches, empty/miss, and offsets
+20 and 200. Offsets skip display decoding only after selecting the same
+ordered candidate IDs; an avoided late display decode is part of the
+prototype cost model. A per-request cache reuses decoded blocks; there is no
+between-query cache in the prototype. Lazy JSONL decodes only the selected
+row's JSON, not the full decoded block. Warm timings include opening the
+catalog, SQL selection, display reads and assembling hits. They make no
+claim for cold storage, process startup, UI, network or multi-shard search.
+
+The 250k-row fixture (248,815 accepted) yields 525 exact comparisons per arm
+in each of two independently built runs, with equal ordered-result
+fingerprints across all variants. Warm measurements alternate SQLite-first
+and prototype-first; the second run reverses prototype construction order.
+Allocated bytes include the compact SQLite database, display blocks and
+offset table on an ext-family filesystem. The comparison leaves production
+storage and search unchanged.
+
+| Layout | Installed | Top-20 positive warm p95: SQLite / compact, ms (forward; reverse) | Mixed warm p95: SQLite / compact, ms (forward; reverse) |
+| --- | ---: | ---: | ---: |
+| 64 rows array | 38,453,248 B (-36.0%) | 1.67 / 4.17; 1.77 / 3.90 | 1.42 / 3.37; 1.57 / 3.38 |
+| 64 rows jsonl | 38,449,152 B (-36.0%) | 1.80 / 2.32; 1.68 / 2.22 | 1.59 / 2.07; 1.42 / 1.99 |
+| 32 rows jsonl | 40,185,856 B (-33.1%) | 1.75 / 1.89; 1.88 / 2.03 | 1.49 / 1.88; 1.44 / 1.79 |
+
+**Steering:** keep the 32-row lazy prototype for a richer-input gate.
+At 161.5 B/accepted row it is well above the 100 B goal, but the measured
+33.1% storage reduction is real for this fixture, with broad/top-20
+warm p95 about 8% slower and mixed p95 about 25% slower in both runs. The narrower 64-row
+lazy files make the common top-k case slower, while the eager 64-row
+array's larger decode regression is not worth a production experiment.
+Neither small-host timing nor synthetic vocabulary justifies replacing
+SQLite yet; first test 32-row layouts on representative authorized
+metadata, larger dictionaries and multiple shards, native macOS/APFS,
+and cold-enough storage. A portable format, corruption checks and memory
+accounting still need to be designed if that gate passes.
+
+    PYTHONPATH=. python3 -B benchmarks/display-query-spike.py \
+      --workspace /path/to/test-filesystem --output /tmp/swarm-query-forward.json
+    PYTHONPATH=. python3 -B benchmarks/display-query-spike.py \
+      --workspace /path/to/test-filesystem --output /tmp/swarm-query-reverse.json --reverse
+
+[Raw ordered-parity and latency receipts](display-query-end-to-end.json).

@@ -19,7 +19,9 @@ Make the largest practical local catalog fit on a laptop with very limited free 
   without staging any input file (qualified at one million synthetic rows).
 - A P3 display-block spike demonstrated a potential 43–51% size reduction
   by component accounting, with material isolated display-read overhead.
-  No replacement backend or full search result claimed.
+  The subsequent 250k-row shadow search has complete ordered-result parity
+  and measures 33–36% smaller actual files; 32-row lazy blocks are the
+  next candidate, not a production backend.
 - Still open: a pinned lawfully redistributable sample, representative
   10M and macOS/APFS tests, true cold-disk and whole-filesystem limits,
   restartable in-progress segments, cross-shard format optimization and
