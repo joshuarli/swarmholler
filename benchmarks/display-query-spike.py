@@ -1,7 +1,7 @@
 """Synthetic, end-to-end compact-display experiment; never a product backend."""
 import argparse
 from collections import defaultdict
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import closing
 import gzip
 from hashlib import sha256
@@ -243,7 +243,7 @@ def split_doi(doi: str) -> tuple[str, str]:
 
 
 def add_factored_dois(
-    db: sqlite3.Connection, item: int, dois: list[str], ids: dict[str, int],
+    db: sqlite3.Connection, item: int, dois: Sequence[str], ids: dict[str, int],
 ) -> None:
     for doi in dois:
         stem, tail = split_doi(doi.strip().lower())
@@ -299,9 +299,11 @@ def direct_core(stream: IO[bytes], stage: Path, expected_sha256: str,
         for raw in native_aa.decode_rows(parsed, native_aa.MAX_RECORD_BYTES):
             src = raw.get("_source", raw)
             data_row = src["file_unified_data"]
-            key = src.get("id") or raw.get("_id")
+            key: object = src.get("id") or raw.get("_id")
             if not key:
                 raise ValueError("Missing metadata record ID")
+            if not isinstance(key, str):
+                raise TypeError("Metadata ID must be text")
             rid = native_aa.record_key(key)
             insert = db.execute("INSERT INTO items VALUES(?) ON CONFLICT(rid) DO NOTHING", (rid,))
             if not insert.rowcount:
@@ -313,6 +315,8 @@ def direct_core(stream: IO[bytes], stage: Path, expected_sha256: str,
             paths = []
             for entry in native_aa.release_paths(src, data_row):
                 name = entry["torrent_path"]
+                if not isinstance(name, str):
+                    raise TypeError("Torrent path must be text")
                 db.execute("INSERT OR IGNORE INTO releases VALUES(?)", (name,))
                 release = db.execute("SELECT rowid FROM releases WHERE path=?", (name,)).fetchone()
                 if release is None:
@@ -330,10 +334,10 @@ def direct_core(stream: IO[bytes], stage: Path, expected_sha256: str,
                 paths.append(parts)
             title = data_row.get("title_best") or ""
             author = data_row.get("author_best") or ""
-            dois = native_aa.values((data_row.get("identifiers_unified") or {}).get("doi"))
+            dois = native_aa.text_values((data_row.get("identifiers_unified") or {}).get("doi"))
             if key.lower().startswith("doi:"):
                 dois = [key[4:], *dois]
-            lang = ",".join(native_aa.values(
+            lang = ",".join(native_aa.text_values(
                 data_row.get("most_likely_language_codes") or data_row.get("language_codes")
             ))
             rows.append((

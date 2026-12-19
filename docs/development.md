@@ -49,23 +49,39 @@ resolve dependencies or install tools while running checks.
   Buildlib 0.15.0 were restored from verified lock entries. The offline
   Buildlib test profile passed: 64 discovered, 48 passed, 16 optional
   skips. An older Python 3.13.5 / SQLite 3.46.1 check passed the same suite.
-- **Scope of the strict gates:** Exact pinned checks reduced the original
-  442 Ruff findings and 45 ty diagnostics to 336 and 35. The native ingest
-  and offline benchmark checkpoints retained all 48 active tests and 16
-  existing optional skips. A separate matched 10k synthetic staged/stream
-  test reconciled catalog counts and digest with no compressed staging
-  in the streamed arm. The whole-repository dev profile is still
-  **not green**: remaining findings include missing legacy annotations,
-  unresolved optional dependencies and untyped process/SQLite boundaries.
-  No suppressions, exclusions or alternate weaker gates were added.
-- The unchanged starter workflow still uses DuckDB 2.0.1 separately.
-  The owned package endpoint returned HTTP 503 during optional-wheel
-  admission; the starter, libtorrent and optional accelerated importer
-  environments are not certified by the development lock. No fallback to
-  another registry or upstream runtime was used.
-- Linux arm64/macOS arm64 native runs, fleet catalog registration, and
-  hosted CI are separate onboarding gates. The core runs above are not a
-  claim of fleet-wide qualification.
+- **Whole-repository Ruff passes** with the exact pin. All 442 inherited
+  lint findings and all first-party type diagnostics were cleared without
+  changing checker rules or adding excludes or ignores. The strict pinned
+  Buildlib `dev` profile still fails its type check on exactly seven
+  unresolved optional imports; it passes offline and lint. A 10k synthetic
+  staged/streamed test reconciled record counts and digest with zero
+  compressed staging in the streamed arm. Matched flat/factored display
+  smoke checks reproduced the ordered-hit fingerprint on the owned runtime.
+- Linux arm64/macOS arm64 native runs, hosted CI and fleet catalog
+  registration remain separate, unverified onboarding gates.
+
+## Optional provider blocker
+
+On 2026-12-19 four explicit HTTPS requests to the approved fleet package
+index each returned **HTTP 503** with this response, with no credentials
+or alternate registry used: `origin unavailable and the replica does not
+hold this object`. Those responses did not supply release metadata or
+compatible artifacts; they don't prove that matching public releases
+are unavailable. The four lock-approved core dev packages restored normally.
+
+| Optional package | Existing project pin | Owned simple index | Current runtime impact |
+| --- | --- | --- | --- |
+| DuckDB | `2.0.1` | [duckdb](https://pypi.17166969.xyz/current/simple/duckdb/) | Needed for the starter/Parquet builders, arXiv import, release mapping, and Z-Library 3 import; four ty diagnostics. Existing SQLite catalog search is independent. |
+| libtorrent | `2.0.11`, separately documented Python 3.12 bundle environment | [libtorrent](https://pypi.17166969.xyz/current/simple/libtorrent/) | Needed for the optional local bundle parser; one ty diagnostic. Compatibility with fleet CPython 3.15.1/musl and the optional parser tests is not established. |
+| isal | No version pin in the existing guide | [isal](https://pypi.17166969.xyz/current/simple/isal/) | Optional accelerated gzip reader; one ty diagnostic. The admitted stdlib gzip fallback remains tested. |
+| orjson | No version pin in the existing guide | [orjson](https://pypi.17166969.xyz/current/simple/orjson/) | Optional accelerated JSON decoding; one ty diagnostic. The stdlib JSON fallback remains tested. |
+
+These packages are not silently supplied by the existing development lock.
+Before closing the strict profile, make the actual compatible provider
+artifacts available through the approved index, pin and checksum them
+through an owned lock (or qualify the declared separate bundle environment),
+and rerun both type and relevant native optional-provider tests. Do not
+replace the imports with skips, stubs, lax types, or unapproved wheels.
 
 Use [the benchmarks](../benchmarks/README.md) for synthetic performance
 and low-space exercises. Keep synthetic and properly licensed fixtures

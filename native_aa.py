@@ -20,10 +20,10 @@ import re
 import sqlite3
 import sys
 import tempfile
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from pathlib import Path
-from typing import IO, Protocol
+from typing import IO, Protocol, TypeGuard
 
 from catalog_query import match_expression
 
@@ -109,43 +109,74 @@ def decoded(source: IO[bytes], path: Path):
         yield stream
 
 
-def values(value):
+Record = Mapping[str, object]
+
+
+def _is_record(value: object) -> TypeGuard[Record]:
+    return isinstance(value, dict) and all(isinstance(key, str) for key in value)
+
+
+def _record(value: object) -> Record:
+    if not _is_record(value):
+        raise ValueError("Expected a metadata object with text keys")
+    return value
+
+
+def _members(value: object) -> Iterator[object]:
+    if not isinstance(value, Iterable):
+        raise TypeError("Expected a metadata sequence")
+    for member in value:
+        yield member
+
+
+def values(value: object) -> Sequence[object]:
     if not value:
         return []
     return value if isinstance(value, list) else [value]
 
 
-def release_paths(src, data):
-    records = []
+def _are_strings(parts: Sequence[object]) -> TypeGuard[Sequence[str]]:
+    return all(isinstance(part, str) for part in parts)
+
+
+def text_values(value: object) -> Sequence[str]:
+    parts = values(value)
+    if not _are_strings(parts):
+        raise TypeError("Expected text values in metadata")
+    return parts
+
+
+def release_paths(src: Record, data: Record) -> Iterator[Record]:
+    records: object = []
     for key in (
         "additional_SLOW_DATA_IMPORTS_FOR_DUMPS",
         "additional_SLOW_DATA_IMPORTS",
         "additional",
     ):
-        records = (src.get(key) or {}).get("torrent_paths") or []
+        records = _record(src.get(key) or {}).get("torrent_paths") or []
         if records:
             break
     if not records:
         records = src.get("torrent_paths") or data.get("torrent_paths") or []
     if not records:
-        records = values((data.get("classifications_unified") or {}).get("torrent"))
-    for record in records:
-        if isinstance(record, str):
-            record = {"torrent_path": record}
-        if record.get("torrent_path"):
-            yield record
+        records = values(_record(data.get("classifications_unified") or {}).get("torrent"))
+    for value in _members(records):
+        candidate = {"torrent_path": value} if isinstance(value, str) else _record(value)
+        if candidate.get("torrent_path"):
+            yield candidate
 
 
-def source_links(src, rid):
+def source_links(src: Record, rid: str | bytes) -> tuple[int | None, dict[str, set[str]]]:
     """Bind release-specific identifiers only to their verified source hash."""
-    scimag = set()
-    files = {}
+    scimag: set[int] = set()
+    files: dict[str, set[str]] = {}
     if not isinstance(rid, bytes):
         return None, files
     digest = rid.hex()
-    for row in src.get("source_records") or ():
+    for item in _members(src.get("source_records") or ()):
+        row = _record(item)
         kind = row.get("source_type") or ""
-        record = row.get("source_record") or {}
+        record = _record(row.get("source_record") or {})
         identified = record.get("md5") or (
             record.get("requested_value")
             if record.get("requested_key") == "md5"
@@ -157,32 +188,38 @@ def source_links(src, rid):
         # The parent must match this MD5 and no child may contradict it.
         children = [record.get(k) for k in ("aac_file", "aa_ia_file", "duxiu_file")]
         if kind == "aac_upload":
-            children.extend(record.get("files") or [])
+            children.extend(_members(record.get("files") or []))
         for child in children:
             if not isinstance(child, dict):
                 continue
-            folder, aacid = child.get("data_folder"), child.get("aacid")
+            fields = _record(child)
+            folder, aacid = fields.get("data_folder"), fields.get("aacid")
             if not folder or not aacid:
                 continue
-            md5 = child.get("md5") or (child.get("metadata") or {}).get("md5")
+            md5 = fields.get("md5") or _record(fields.get("metadata") or {}).get("md5")
             if md5 and str(md5).lower() != digest:
                 continue
+            if not isinstance(folder, str) or not isinstance(aacid, str):
+                raise TypeError("Expected text file reference fields")
             release = folder.rsplit("/", 1)[-1].removesuffix(".torrent") + ".torrent"
             files.setdefault(release, set()).add(aacid)
         if kind == "lgli_file":
             number = record.get("scimag_id")
-            if number and str(number).isdigit() and 0 < int(number) < 2**63:
-                scimag.add(int(number))
+            if number and str(number).isdigit() and 0 < int(str(number)) < 2**63:
+                scimag.add(int(str(number)))
+        if not isinstance(kind, str):
+            raise TypeError("Expected a text source type")
         if (
             kind.startswith("aac_")
             and record.get("file_aacid")
             and record.get("file_data_folder")
         ):
-            name = (
-                record["file_data_folder"].rsplit("/", 1)[-1].removesuffix(".torrent")
-                + ".torrent"
-            )
-            files.setdefault(name, set()).add(record["file_aacid"])
+            folder = record["file_data_folder"]
+            aacid = record["file_aacid"]
+            if not isinstance(folder, str) or not isinstance(aacid, str):
+                raise TypeError("Expected text release reference fields")
+            name = folder.rsplit("/", 1)[-1].removesuffix(".torrent") + ".torrent"
+            files.setdefault(name, set()).add(aacid)
     return (next(iter(scimag)) if len(scimag) == 1 else None), files
 
 
@@ -215,7 +252,7 @@ def verify_unchanged(source: IO[bytes], before: os.stat_result) -> None:
 
 
 def ingest_records(db: sqlite3.Connection, path: Path, digest: str,
-                   records, verify_source: Callable[[], None]) -> int:
+                   records: Iterable[object], verify_source: Callable[[], None]) -> int:
     if db.execute("SELECT 1 FROM shards WHERE sha256=?", (digest,)).fetchone():
         return 0
     releases = {
@@ -224,20 +261,26 @@ def ingest_records(db: sqlite3.Connection, path: Path, digest: str,
     count = 0
     with db:
         for raw in records:
-            if not isinstance(raw, dict):
+            if not _is_record(raw):
                 raise ValueError("Metadata record must be an object")
             src = raw.get("_source", raw)
-            if not isinstance(src, dict) or not isinstance(src.get("file_unified_data"), dict):
+            if not _is_record(src):
                 raise ValueError("Metadata record lacks file_unified_data")
-            data = src["file_unified_data"]
+            data = src.get("file_unified_data")
+            if not _is_record(data):
+                raise ValueError("Metadata record lacks file_unified_data")
             key = src.get("id") or raw.get("_id")
             if not key:
                 raise ValueError("Missing Anna's Archive ID")
+            if not isinstance(key, str):
+                raise TypeError("Metadata ID must be text")
             rid = record_key(key)
             scimag_id, aac_files = source_links(src, rid)
             paths = []
             for entry in release_paths(src, data):
                 name = entry["torrent_path"]
+                if not isinstance(name, str):
+                    raise TypeError("Torrent path must be text")
                 if name not in releases:
                     releases[name] = db.execute(
                         "INSERT INTO releases VALUES(?)", (name,)
@@ -264,11 +307,11 @@ def ingest_records(db: sqlite3.Connection, path: Path, digest: str,
             title = data.get("title_best") or ""
             author = data.get("author_best") or ""
             lang = ",".join(
-                values(
+                text_values(
                     data.get("most_likely_language_codes") or data.get("language_codes")
                 )
             )
-            dois = values((data.get("identifiers_unified") or {}).get("doi"))
+            dois = text_values(_record(data.get("identifiers_unified") or {}).get("doi"))
             if key.lower().startswith("doi:"):
                 dois = [key[4:], *dois]
             entry = db.execute(
@@ -466,13 +509,20 @@ def add(path: str | os.PathLike[str]) -> int:
         return count
 
 
-def hit(db: sqlite3.Connection, row):
+class IndexRow(Protocol):
+    def __getitem__(self, key: str, /) -> object: ...
+
+
+def hit(db: sqlite3.Connection, row: IndexRow) -> dict[str, object]:
     rid = row["rid"]
     md5 = rid.hex() if isinstance(rid, bytes) else ""
     if md5:
         rid = "md5:" + md5
     paths = []
-    for num, collection, first, second, *other in json.loads(row["paths"] or "[]"):
+    raw_paths = row["paths"] or "[]"
+    if not isinstance(raw_paths, str | bytes | bytearray):
+        raise TypeError("Catalog paths must contain JSON text")
+    for num, collection, first, second, *other in json.loads(raw_paths):
         path = db.execute("SELECT path FROM releases WHERE rowid=?", (num,)).fetchone()[
             0
         ]
@@ -507,7 +557,8 @@ def hit(db: sqlite3.Connection, row):
     }
 
 
-def search(q: str = "", title: str = "", author: str = "", offset: int = 0, limit: int = 40):
+def search(q: str = "", title: str = "", author: str = "", offset: int = 0,
+           limit: int = 40) -> list[dict[str, object]]:
     result = []
     for path in databases():
         amount = limit + offset - len(result) if limit >= 0 else -1
@@ -517,7 +568,7 @@ def search(q: str = "", title: str = "", author: str = "", offset: int = 0, limi
     return result[offset:] if limit < 0 else result[offset : offset + limit]
 
 
-def _query(path: Path, q: str, title: str, author: str, offset: int, limit: int):
+def _query(path: Path, q: str, title: str, author: str, offset: int, limit: int) -> list[dict[str, object]]:
     term = q.strip()
     clauses: list[str] = []
     params: list[str | bytes | int] = []
