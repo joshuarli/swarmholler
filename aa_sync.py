@@ -11,7 +11,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Mapping, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 
@@ -37,7 +38,7 @@ PIN = {
 GIB = 1024**3
 
 
-def bootstrap():
+def bootstrap() -> dict[int, tuple[str, int]]:
     DATA.mkdir(exist_ok=True)
     for name, (url, digest) in PIN.items():
         dest = DATA / name
@@ -70,15 +71,19 @@ def bootstrap():
             if src != dest:
                 os.link(src, dest)
     listing = manifests.verify(META, BTIH)
-    return {
-        int(i): (p.decode(), int(n.replace(b",", b"")))
-        for i, p, n in re.findall(
-            rb"^ *([0-9]+)\|\./([^\r\n]+)\r?\n *\|[^\r\n]*\(([0-9,]+)\)", listing, re.M
-        )
-    }
+    files: dict[int, tuple[str, int]] = {}
+    for match in re.finditer(
+        rb"^ *([0-9]+)\|\./([^\r\n]+)\r?\n *\|[^\r\n]*\(([0-9,]+)\)", listing, re.M
+    ):
+        index, path, size = match.group(1, 2, 3)
+        if not isinstance(path, bytes):
+            raise ValueError("Metadata listing lacks a file path")
+        files[int(index)] = (path.decode(), int(size.replace(b",", b"")))
+    return files
 
 
-def transfer(folder, ids, listing, headroom):
+def transfer(folder: Path, ids: Sequence[int], listing: Mapping[int, tuple[str, int]],
+             headroom: int) -> list[Path]:
     for delay in (0, 30, 90, 180):
         if delay:
             print(f"Retrying after {delay} seconds", flush=True)
@@ -88,9 +93,11 @@ def transfer(folder, ids, listing, headroom):
         except subprocess.CalledProcessError:
             if delay == 180:
                 raise
+    raise AssertionError("the final transfer attempt must return or raise")
 
 
-def _transfer(folder, ids, listing, headroom):
+def _transfer(folder: Path, ids: Sequence[int], listing: Mapping[int, tuple[str, int]],
+              headroom: int) -> list[Path]:
     folder.mkdir(parents=True, exist_ok=True)
     control = folder / (EXPORT + ".aria2")
     paths = [folder / listing[i][0] for i in ids]
@@ -128,15 +135,15 @@ def _transfer(folder, ids, listing, headroom):
     return paths
 
 
-def imported():
-    done = {}
+def imported() -> dict[str, int]:
+    done: dict[str, int] = {}
     for path in native_aa.databases():
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
             done.update(db.execute("select name,records from shards"))
     return done
 
 
-def sync(mode, limit):
+def sync(mode: str, limit: int | None) -> None:
     if mode in ("bootstrap", "status"):
         return process(mode, limit, None)
     DATA.mkdir(exist_ok=True)
@@ -145,7 +152,7 @@ def sync(mode, limit):
         return process(mode, limit, worker)
 
 
-def process(mode, limit, worker):
+def process(mode: str, limit: int | None, worker: ThreadPoolExecutor | None) -> None:
     listing = bootstrap()
     if mode == "bootstrap":
         return
@@ -153,7 +160,7 @@ def process(mode, limit, worker):
         transfer(DATA / "native", [798, 875, 890, 899, 905], listing, 10 * GIB)
         return
     complete = imported()
-    pending = None
+    pending: Future[int] | None = None
     count = 0
     for j in range(12):
         for kind, idx in [("journals", 136 + j * 6), ("files", 4 + j * 6)]:
@@ -184,6 +191,8 @@ def process(mode, limit, worker):
             if shutil.disk_usage(DATA).free < headroom:
                 raise OSError("Need 15 GiB free for index build and working space")
             print("Importing", path, flush=True)
+            if worker is None:
+                raise RuntimeError("Shard imports require a worker")
             pending = worker.submit(native_aa.import_shard, path)
             count += 1
     if pending:
