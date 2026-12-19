@@ -6,26 +6,29 @@ import re
 import shutil
 import subprocess
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
+
+from catalog_types import text_field
 
 from manifests import verify
 
 
-def select(path, hit):
+def select(path: Path, hit: Mapping[str, object]) -> tuple[int, int]:
     if hit.get("match_hash"):
         from archive_map import entries
 
         matches = [
             (i, size)
-            for i, size, digest, _ in entries(path, hit["btih"])
+            for i, size, digest, _ in entries(path, text_field(hit, "btih"))
             if digest == hit["md5"]
         ]
         if len(matches) != 1:
             raise ValueError("No unique MD5 in this release")
         return matches[0]
     if hit.get("native_file"):
-        listing = verify(path, hit["btih"])
-        filename = re.escape(hit["native_file"].removeprefix("./").encode())
+        listing = verify(path, text_field(hit, "btih"))
+        filename = re.escape(text_field(hit, "native_file").removeprefix("./").encode())
         matches = re.findall(
             rb"^ *([0-9]+)\|\./(?:[^\r\n]*/)?"
             + filename
@@ -40,12 +43,14 @@ def select(path, hit):
         from archive_map import select as select_hash
 
         return select_hash(path, hit)
-    listing = verify(path, hit["btih"])
-    source_id = (
-        re.escape(hit["file_aacid"].encode())
-        if hit.get("file_aacid")
-        else str(int(hit["source_id"])).encode()
-    )
+    listing = verify(path, text_field(hit, "btih"))
+    if hit.get("file_aacid"):
+        source_id = re.escape(text_field(hit, "file_aacid").encode())
+    else:
+        identifier = hit["source_id"]
+        if not isinstance(identifier, str | int | float | bytes | bytearray):
+            raise TypeError("source_id must represent an integer")
+        source_id = str(int(identifier)).encode()
     matches = re.findall(
         rb"^ *([0-9]+)\|\./[^\r\n]*/"
         + source_id
@@ -61,11 +66,14 @@ def select(path, hit):
     return int(index), int(length.replace(b",", b""))
 
 
-def destination(hit, folder):
-    md5 = hit["md5"]
+def destination(hit: Mapping[str, object], folder: Path) -> Path:
+    md5 = text_field(hit, "md5")
     if not re.fullmatch("[0-9a-f]{32}", md5):
         raise ValueError("Invalid catalog MD5")
-    ext = (hit.get("format") or "").lower()
+    extension = hit.get("format") or ""
+    if not isinstance(extension, str):
+        raise AttributeError("Catalog format must be text")
+    ext = extension.lower()
     if ext not in {
         "pdf",
         "epub",
@@ -91,7 +99,8 @@ def destination(hit, folder):
     return folder / (md5 + "." + ext)
 
 
-def transfer(path, index, stage, timeout, local=False):
+def transfer(path: Path, index: int, stage: Path, timeout: int | float,
+             local: bool = False) -> Path:
     stage = stage.resolve()
     payload = stage / "book"
     options = (
@@ -130,7 +139,8 @@ def transfer(path, index, stage, timeout, local=False):
     return payload
 
 
-def download(path, hit, folder, timeout=600, *, local=False):
+def download(path: Path, hit: Mapping[str, object], folder: Path,
+             timeout: int | float = 600, *, local: bool = False) -> Path:
     target = destination(hit, folder)
     if target.exists() or target.is_symlink():
         raise FileExistsError(f"Already exists: {target}")

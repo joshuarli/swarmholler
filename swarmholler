@@ -6,18 +6,20 @@ import re
 import shutil
 import sqlite3
 import webbrowser
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 from time import monotonic
 from urllib.parse import parse_qs, urlsplit
 
 import federation as fed
 from catalog_query import match_expression
+from catalog_types import object_fields, text_field
 
 ROOT = Path(__file__).resolve().parent
 
 
-def search(q="", title="", author="", offset=0, limit=40):
+def search(q: str = "", title: str = "", author: str = "", offset: int = 0,
+           limit: int = 40) -> list[dict[str, object]]:
     expression = match_expression(q, title, author)
     if not expression:
         return []
@@ -40,7 +42,7 @@ def search(q="", title="", author="", offset=0, limit=40):
                 f"select {cols} from books where id in (select rowid from words where words match ? limit ? offset ?)",
                 (expression, limit, offset),
             )
-        hits = [dict(row) for row in rows]
+        hits: list[dict[str, object]] = [dict(row) for row in rows]
         mapping = ROOT / "releases.db"
         if mapping.exists():
             db.execute(
@@ -57,17 +59,24 @@ def search(q="", title="", author="", offset=0, limit=40):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *args):
+    def log_message(self, format: str, *args: object) -> None:
         pass
 
-    def do_POST(self):
+    def _listening_port(self) -> int:
+        server = self.server
+        if not isinstance(server, HTTPServer):
+            raise TypeError("The loopback handler requires an HTTP server")
+        return server.server_port
+
+    def do_POST(self) -> None:
         # A same-origin user action is required for a metered online query.
         host = self.headers.get("Host")
+        port = self._listening_port()
         if (
-            host
-            not in (
-                f"127.0.0.1:{self.server.server_port}",
-                f"localhost:{self.server.server_port}",
+            host is None
+            or host not in (
+                f"127.0.0.1:{port}",
+                f"localhost:{port}",
             )
             or self.headers.get("Origin") != "http://" + host
             or self.path not in ("/archive", "/save")
@@ -111,10 +120,11 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def do_GET(self):
+    def do_GET(self) -> None:
+        port = self._listening_port()
         if self.headers.get("Host") not in (
-            f"127.0.0.1:{self.server.server_port}",
-            f"localhost:{self.server.server_port}",
+            f"127.0.0.1:{port}",
+            f"localhost:{port}",
         ):
             return self.send_error(403)
         u = urlsplit(self.path)
@@ -136,9 +146,10 @@ class Handler(BaseHTTPRequestHandler):
             if not re.fullmatch(r"[0-9]{4}/[0-9]{1,4}", key):
                 return self.send_error(404)
             row = by_id("iacr:" + key)
-            if not row or not row.get("local_path"):
+            local_path = row.get("local_path") if row else None
+            if not local_path:
                 return self.send_error(404)
-            with open(row["local_path"], "rb") as stream:
+            with open(local_path, "rb") as stream:
                 self.send_response(200)
                 self.send_header("Content-Type", "application/pdf")
                 self.send_header("Content-Length", str(stream.seek(0, 2)))
@@ -154,7 +165,7 @@ class Handler(BaseHTTPRequestHandler):
         elif u.path == "/search":
             params = parse_qs(u.query)
 
-            def param(k):
+            def param(k: str) -> str:
                 return params.get(k, [""])[0]
 
             try:
@@ -169,7 +180,7 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 for row in fed.enrich(page, search):
                     if row.pop("local_path", None):
-                        row["local_url"] = "/iacr/" + row["source_id"].removeprefix(
+                        row["local_url"] = "/iacr/" + text_field(row, "source_id").removeprefix(
                             "iacr:"
                         )
                 body = json.dumps(page).encode()
@@ -432,8 +443,11 @@ if __name__ == "__main__":
                     details.append(
                         "source " + str(r.get("download_id", r["source_id"]))
                     )
-                if r.get("scimag"):
-                    details.append(r["scimag"][0]["zip_name"])
+                scimag_links = r.get("scimag")
+                if scimag_links:
+                    if not isinstance(scimag_links, list):
+                        raise TypeError("SciMag links must be a list")
+                    details.append(object_fields(scimag_links[0])["zip_name"])
                 print(" · ".join(str(x) for x in details if x).replace("\x1b", ""))
     else:
         parser.print_help()
