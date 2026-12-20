@@ -78,6 +78,14 @@ session startup. The [pure decoder](https://github.com/joshuarli/bt/blob/69707d7
 retains the raw info span and ordered file list; it is not a complete
 metainfo acceptance check on its own. Reuse bt's parsing rather than create
 another parser.
+Private offline witness at the pinned donor: its exact decoder source passed
+27 tests, including original ordinals `[1, 3]` across a padding entry, exact
+raw info bounds, and a benign outer envelope over 4 MiB. A separate bounded
+frame prototype passed three tests (multiple records in one stream, cap
+before payload read, and truncated header/body). These witnesses used pinned
+Rust on Linux x86-64, not the metainfo validator, a shipped helper, a native
+musl artifact, or importer fidelity/performance.
+
 Publish and checksum-lock the executable through the existing owned release
 and Buildlib paths before provisioning it; `bt`'s current release workflow
 targets Linux x86-64 musl and macOS arm64, so do not claim Linux arm64 coverage
