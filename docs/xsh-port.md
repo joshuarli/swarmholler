@@ -99,6 +99,34 @@ without new index writes after that failure. Compare elapsed time and peak
 RSS with matched baseline runs before removing the old import and setup
 instructions. Neither the bt helper nor these parity runs exist yet.
 
+### SQLite compatibility preflight (offline, not a port)
+
+Using checksum-pinned Linux x86-64 musl artifacts, the Python reference
+from `bootstrap/python.lock` reports SQLite 3.53.1
+(`c88b22011a54b4f6fbd149e9f8e4de77658ce58143a1af0e3785e4e6475127e9`);
+XSH [a67be572](https://github.com/laputa-systems/xsh/releases/tag/release-a67be572c14014e7676edd821df92affbf0f76d8)
+reports SQLite 3.54.1
+(`555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76`).
+Both have FTS5; XSH additionally reports STAT4 and USE_URI. Finish
+qualification on the actual shipping engine rather than inferring from
+dependency versions.
+
+Using exact `native_aa.py` schema and unchanged `SELECT *` SQL shapes,
+both engines opened the same physical shards read-only. All 18 small and
+22 expanded synthetic query vectors matched byte-for-byte after explicit
+type tagging, preserving row order. Covered BLOB IDs, case-insensitive DOI,
+accented and CJK text, field prefixes, filtered DOI, and nonempty offsets
+20 and 200. Two cross-shard pages matched actual Python `native_aa.search`;
+the larger was a five-hit page spanning both shards. An XSH read-only
+primary connection could attach an immutable read-only mapping via bound
+file URI; the attempted write failed, with both database hashes unchanged.
+
+The current native SQL has no ORDER BY; these fixtures do not guarantee
+ordering across engines, real data or planner statistics. Keep stricter
+pagination cases in the port acceptance suite. No throughput, APFS,
+large-corpus or full-importer parity claim; strict provider checks still
+gate the port.
+
 ## What has to migrate
 
 There are 50 tracked Python files and the extensionless Python launcher at
