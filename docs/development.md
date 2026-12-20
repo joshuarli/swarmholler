@@ -72,16 +72,20 @@ are unavailable. The four lock-approved core dev packages restored normally.
 | Optional package | Existing project pin | Owned simple index | Current runtime impact |
 | --- | --- | --- | --- |
 | DuckDB | `2.0.1` | [duckdb](https://pypi.17166969.xyz/current/simple/duckdb/) | Needed for the starter/Parquet builders, arXiv import, release mapping, and Z-Library 3 import; four ty diagnostics. Existing SQLite catalog search is independent. |
-| libtorrent | `2.0.11`, separately documented Python 3.12 bundle environment | [libtorrent](https://pypi.17166969.xyz/current/simple/libtorrent/) | Needed for the optional local bundle parser; one ty diagnostic. Compatibility with fleet CPython 3.15.1/musl and the optional parser tests is not established. |
 | isal | No version pin in the existing guide | [isal](https://pypi.17166969.xyz/current/simple/isal/) | Optional accelerated gzip reader; one ty diagnostic. The admitted stdlib gzip fallback remains tested. |
 | orjson | No version pin in the existing guide | [orjson](https://pypi.17166969.xyz/current/simple/orjson/) | Optional accelerated JSON decoding; one ty diagnostic. The stdlib JSON fallback remains tested. |
 
 These packages are not silently supplied by the existing development lock.
 Before closing the strict profile, make the actual compatible provider
 artifacts available through the approved index, pin and checksum them
-through an owned lock (or qualify the declared separate bundle environment),
-and rerun both type and relevant native optional-provider tests. Do not
-replace the imports with skips, stubs, lax types, or unapproved wheels.
+through an owned lock, and rerun both type and relevant native provider tests.
+Do not replace the imports with skips, stubs, lax types, or unapproved wheels.
+
+One of the seven current diagnostics still comes from the legacy bundle
+parser. Resolve it by replacing libtorrent with the [planned offline `bt`
+helper](xsh-port.md#bundle-importer-dogfood-bt), not by adding a CPython 3.12
+profile. The current product still uses the old parser until the helper has
+parity and an owned pin. Do not install libtorrent for the new baseline.
 
 Use [the benchmarks](../benchmarks/README.md) for synthetic performance
 and low-space exercises. Keep synthetic and properly licensed fixtures

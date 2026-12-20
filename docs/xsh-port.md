@@ -17,7 +17,6 @@ installed, built, or imported for this diagnosis.
 | Provider | Upstream evidence | Required next action |
 | --- | --- | --- |
 | [DuckDB 2.0.1](https://pypi.org/project/duckdb/2.0.1/#files) | Source archive and macOS arm64 abi3 wheel; no musllinux wheel on either architecture. | Qualify the pinned upstream source on both musl arches; submit target-native wheels with pinned provenance, or qualify the standard confined sdist build. Keep 2.0.1 and exercise actual local Parquet imports. |
-| [libtorrent 2.0.11](https://pypi.org/project/libtorrent/2.0.11/#files) | CPython 3.12 wheels for both musl arches and macOS arm64; no cp315 or abi3 wheel. | Keep the declared 3.12 bundle runtime and qualify its local parser test on the appropriate targets. For today's whole-project cp315 type gate, separately qualify a compatible provider build; 3.12 wheel tests do not close this gate. |
 | [isal 1.9.1](https://pypi.org/project/isal/1.9.1/#files) | Candidate cp315 wheels for both musl arches and macOS arm64. | Qualify and checksum-pin through the owned registry. Compare the actual accelerated reader against the stdlib fallback. |
 | [orjson 3.13.0](https://pypi.org/project/orjson/3.13.0/#files) | Candidate cp315 wheels for both musl arches and macOS arm64 via universal2. | Qualify and checksum-pin through the owned registry. Compare the actual accelerated decoder against the stdlib fallback. |
 
@@ -27,18 +26,70 @@ writer with native import checks and checksum readback across the fleet
 floor, not via direct consumer installation from public PyPI. Source builds
 and artifacts must satisfy the fleet execution boundary. Consumer: update
 the owned lock with those exact files and rerun both offline profiles in
-[Development](development.md) on pinned CPython 3.15.1. Qualify the separate
-3.12 bundle runtime in its own targeted test entrypoint. Require Ruff and ty at zero
-findings, a real DuckDB import witness, a real local bundle parser witness
-and both accelerator/fallback paths. An optional test that skips is not
-provider qualification. If cp315 compatibility cannot be delivered without
-changing the supported Python boundary, surface that choice to the owner;
-do not weaken the gate or install a wheel for the wrong ABI.
+[Development](development.md) on pinned CPython 3.15.1. Require Ruff and ty
+at zero findings, a real DuckDB import witness, a real local `bt` bundle
+parser witness and both accelerator/fallback paths. An optional test that
+skips is not provider qualification. Do not weaken the gate or install a
+wheel for the wrong ABI.
 
-### Concrete next steps for the two native providers
+### DuckDB native wheel
 
-- **DuckDB:** Use the [owner-approved native Python-build wheel lane](https://github.com/laputa-systems/python-build/blob/a6a5324c4a33b52e18002f6f10aab830441fd1cf/docs/wheels.md), not consumer-side source installation. [The 2.0.1 sdist metadata](https://pypi.org/pypi/duckdb/2.0.1/json) gives 16,997,227 bytes and SHA-256 `5b3f493140e35b75298ee0fc606d98e3065e8601e64fe81b09326de7a6fd68e0`. Lock its source and CMake recipe; first admit scikit-build-core 1.2.1, nanobind 3.1.0 and transitive pathspec 1.1.1 through the approved build index. The pinned NumPy 2.5.5 x86-musl file was listed; scikit-build-core returned 404 and the other two lookups timed out. Preserve upstream's real `cp312-abi3` tag and verify the final bytes import on owned CPython 3.15.1 under native Alpine. Require a no-network ZSTD Parquet round-trip and a separate synthetic invocation of `map_torrents.py` asserting one unambiguous record plus rejection of a bad input hash before output publication. No wheel or native witness has passed yet; no approved isolated native wheel runner was available here.
-- **Libtorrent:** Prefer qualifying the product's existing CPython 3.12 boundary to expanding to 3.15. The [upstream binding](https://github.com/arvidn/libtorrent/blob/v2.0.11/bindings/python/src/torrent_info.cpp) is compiled and owns the returned file view; keep the original native object alive. A private checked adapter preserved parser exceptions and rejected bad provider shapes in synthetic tests. Keep Ruff and ty over every first-party file; make the real parser fixture separately mandatory, with one test and zero skips. Bootstrap a fresh native CPython 3.12 environment from approved, hash-locked interpreter and libtorrent 2.0.11 artifacts with no network fallback; verify import of the native extension, actual bundle results, and matched import performance. The owned index returned 404, the current publisher admits only the 3.15 floor, and no approved 3.12 artifact ingress was found. A 3.15 source build requires additional pinned native inputs and does not itself supply typing metadata. Neither a real provider run nor the exact pinned ty run was observed for this private candidate; it was not promoted.
+Use the [owner-approved native Python-build wheel lane](https://github.com/laputa-systems/python-build/blob/a6a5324c4a33b52e18002f6f10aab830441fd1cf/docs/wheels.md), not consumer-side source installation. [The 2.0.1 sdist metadata](https://pypi.org/pypi/duckdb/2.0.1/json) gives 16,997,227 bytes and SHA-256 `5b3f493140e35b75298ee0fc606d98e3065e8601e64fe81b09326de7a6fd68e0`. Lock its source and CMake recipe; first admit scikit-build-core 1.2.1, nanobind 3.1.0 and transitive pathspec 1.1.1 through the approved build index. The pinned NumPy 2.5.5 x86-musl file was listed; scikit-build-core returned 404 and the other two lookups timed out. Preserve upstream's real `cp312-abi3` tag and verify the final bytes import on owned CPython 3.15.1 under native Alpine. Require a no-network ZSTD Parquet round-trip and a separate synthetic invocation of `map_torrents.py` asserting one unambiguous record plus rejection of a bad input hash before output publication. No wheel or native witness has passed yet; no approved isolated native wheel runner was available here.
+
+### Bundle importer: dogfood `bt`
+
+Replace libtorrent and its separate Python 3.12 environment, not the
+existing retrieval implementation. The current Python importer and its old
+parser are a migration oracle only; do not provision a new 3.12 environment
+or qualify libtorrent as a permanent provider. Keep the old product behavior
+until the new path passes its gates.
+
+At [bt `69707d71691a`](https://github.com/joshuarli/bt/tree/69707d71691a6a55da02236e71bfa0daa4d9abf3),
+the [documented CLI contract](https://github.com/joshuarli/bt/blob/69707d71691a6a55da02236e71bfa0daa4d9abf3/README.md#download-a-torrent)
+would start a transfer for a local torrent path. Never use that as a parser.
+There are no published releases or downloadable Actions artifacts at this
+revision. The [offline Rust seam](https://github.com/joshuarli/bt/blob/69707d71691a6a55da02236e71bfa0daa4d9abf3/src/metainfo.rs#L77-L91)
+can parse local bytes, but is not a drop-in importer:
+
+- Swarmholler admits members up to 128 MiB; bt's normal metainfo entrypoint
+  has a [4 MiB limit](https://github.com/joshuarli/bt/blob/69707d71691a6a55da02236e71bfa0daa4d9abf3/src/limits.rs#L1-L9).
+  Keep both current bounds intact. Prove the bundle domain or make an
+  explicit, bounded offline catalog policy rather than loosening download
+  limits or silently dropping previously admitted members.
+- bt [projects out hybrid padding entries](https://github.com/joshuarli/bt/blob/69707d71691a6a55da02236e71bfa0daa4d9abf3/src/metainfo.rs#L141-L157)
+  and applies filesystem output-name and collision rules. The legacy parser
+  [prefers UTF-8 name aliases](https://github.com/arvidn/libtorrent/blob/v2.0.11/src/torrent_info.cpp#L477-L522)
+  and [renames collisions](https://github.com/arvidn/libtorrent/blob/v2.0.11/src/torrent_info.cpp#L845-L894);
+  bt reads the base names and rejects conflicting outputs. This can change
+  matching even for benign filenames. Preserve one-based selector indices,
+  names and sizes on benign fixtures, including across padding or aliases.
+  Never weaken output-path checks; deliberately rejected cases need an
+  explicit compatibility decision, not a silent drop. Preserve raw metainfo
+  v1 identity for v1 and hybrid, and make missing v1 explicit for v2-only records.
+- bt is GPL-3.0-or-later; this checkout has no explicit license file. Keep the
+  integration at an independently versioned executable boundary. Do not copy,
+  link or redistribute donor code inside Swarmholler without reviewing
+  license obligations.
+
+Next, qualify a bt-owned metainfo-only batch command over a bounded framed
+stdin/stdout contract: one persistent worker per import, ordered results,
+explicit invalid inputs versus worker failure, no transfer, resolver or
+session startup. The [pure decoder](https://github.com/joshuarli/bt/blob/69707d71691a6a55da02236e71bfa0daa4d9abf3/src/bencode.rs#L281-L312)
+retains the raw info span and ordered file list; it is not a complete
+metainfo acceptance check on its own. Reuse bt's parsing rather than create
+another parser.
+Publish and checksum-lock the executable through the existing owned release
+and Buildlib paths before provisioning it; `bt`'s current release workflow
+targets Linux x86-64 musl and macOS arm64, so do not claim Linux arm64 coverage
+before qualifying that artifact. No arbitrary PATH binary or per-member subprocess.
+
+Run the real bundle entry point with the locked helper in an actual no-network
+boundary on synthetic fixtures: accepted/outside/invalid counts, byte-identical
+cache, repeated import, corrupt cache, archive size and checksum failures,
+one-based ordinal and length parity, mixed v1/v2/hybrid, and worker failure
+without new index writes after that failure. Compare elapsed time and peak
+RSS with matched baseline runs before removing the old import and setup
+instructions. Neither the bt helper nor these parity runs exist yet.
 
 ## What has to migrate
 
