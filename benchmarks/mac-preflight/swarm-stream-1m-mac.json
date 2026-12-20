@@ -1,0 +1,120 @@
+{
+  "database": {
+    "allocated_bytes": 251723776,
+    "dbstat_bytes": {
+      "dois": 21499904,
+      "items": 163282944,
+      "releases": 4096,
+      "shards": 4096,
+      "sqlite_autoindex_items_1": 27660288,
+      "sqlite_autoindex_releases_1": 4096,
+      "sqlite_autoindex_shards_1": 4096,
+      "sqlite_schema": 4096,
+      "terms_config": 4096,
+      "terms_data": 27795456,
+      "terms_idx": 16384
+    },
+    "doi_entries": 670007,
+    "exact_plan": [
+      [
+        3,
+        0,
+        39,
+        "SEARCH items USING INDEX sqlite_autoindex_items_1 (rid=?)"
+      ]
+    ],
+    "freelist": 0,
+    "inventory": [
+      "dc85816c7e98a90fa0377d62c5c26131addc0a8077bc3756b2441a6aa25aefc2",
+      "aarecords__0.json.gz",
+      995260
+    ],
+    "logical_bytes": 240279552,
+    "page_count": 58662,
+    "page_size": 4096,
+    "records": 995260
+  },
+  "elapsed_including_synthetic_producer_s": 27.184974166797474,
+  "fixture": {
+    "allocated_bytes": 84250624,
+    "author_bytes": 17048747,
+    "distinct_authors_in_first_10k": 4811,
+    "doi_entries": 673238,
+    "gzip_sha256": "dc85816c7e98a90fa0377d62c5c26131addc0a8077bc3756b2441a6aa25aefc2",
+    "jsonl_bytes": 386518218,
+    "jsonl_sha256": "80f9b79955b3bd720cd33c866737613590e558d757f3e5f8fce339448aaea50a",
+    "languages": {
+      "ara": 69950,
+      "deu": 80044,
+      "eng": 550497,
+      "fra": 119899,
+      "jpn": 80029,
+      "spa": 99581
+    },
+    "largest_record": 1361,
+    "logical_bytes": 73342411,
+    "missing_author": 99384,
+    "missing_year": 91172,
+    "rows": 1000000,
+    "seed": 414251,
+    "title_bytes": 65287468
+  },
+  "importer_stdout": "aarecords__0.json.gz 100000 new records pending commit\naarecords__0.json.gz 200000 new records pending commit\naarecords__0.json.gz 300000 new records pending commit\naarecords__0.json.gz 400000 new records pending commit\naarecords__0.json.gz 500000 new records pending commit\naarecords__0.json.gz 600000 new records pending commit\naarecords__0.json.gz 700000 new records pending commit\naarecords__0.json.gz 800000 new records pending commit\naarecords__0.json.gz 900000 new records pending commit\naarecords__0.json.gz 995260 new records",
+  "local_compressed_staging_bytes": 0,
+  "max_db_bytes": 536870912,
+  "notes": "No compressed input file was created; counts only sampled regular files, not kernel pipe buffers, external source storage, or filesystem metadata.",
+  "peak_allocated_bytes": 251723776,
+  "peak_logical_bytes": 240279552,
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "python": "3.15.1 (main) [Clang 23.1.4 (https://github.com/llvm/llvm-project 7a941dfb2877a0b8cf30323fefa8 [python-build aarch64-apple-darwin: OpenSSL-free TLS+hashing (RTLS/rustls-graviola), mimalloc static, ThinLTO; src eba18a204a0a; https://github.com/laputa-systems/python-build]",
+  "schema": 1,
+  "search": {
+    "cache_note": "First pass after import, OS cache unflushed. Warm repetitions reopen normal read-only SQLite connections.",
+    "cases": {
+      "broad": {
+        "count": 20,
+        "first_pass_ns": 311417
+      },
+      "diacritics": {
+        "count": 1,
+        "first_pass_ns": 269417
+      },
+      "doi": {
+        "count": 1,
+        "first_pass_ns": 298125
+      },
+      "editions": {
+        "count": 2,
+        "first_pass_ns": 375625
+      },
+      "empty": {
+        "count": 0,
+        "first_pass_ns": 41583
+      },
+      "exact": {
+        "count": 1,
+        "first_pass_ns": 929167
+      },
+      "field_prefix": {
+        "count": 2,
+        "first_pass_ns": 328792
+      },
+      "miss": {
+        "count": 0,
+        "first_pass_ns": 244292
+      },
+      "unicode": {
+        "count": 1,
+        "first_pass_ns": 297458
+      }
+    },
+    "warm_ns": {
+      "p50": 231708,
+      "p95": 369750,
+      "p99": 495959
+    },
+    "warm_samples": 180
+  },
+  "source_revision": "e00e5395ff68913d7234b81598acddb784114371",
+  "zlib": "1.2.12"
+}

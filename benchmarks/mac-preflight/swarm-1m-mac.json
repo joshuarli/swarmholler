@@ -1,0 +1,131 @@
+{
+  "cpu_count": 10,
+  "database": {
+    "allocated_bytes": 251723776,
+    "allocated_bytes_per_record": 252.92262926270521,
+    "dbstat_bytes": {
+      "dois": 21499904,
+      "items": 163282944,
+      "releases": 4096,
+      "shards": 4096,
+      "sqlite_autoindex_items_1": 27660288,
+      "sqlite_autoindex_releases_1": 4096,
+      "sqlite_autoindex_shards_1": 4096,
+      "sqlite_schema": 4096,
+      "terms_config": 4096,
+      "terms_data": 27795456,
+      "terms_idx": 16384
+    },
+    "doi_entries": 670007,
+    "exact_plan": [
+      [
+        3,
+        0,
+        39,
+        "SEARCH items USING INDEX sqlite_autoindex_items_1 (rid=?)"
+      ]
+    ],
+    "freelist": 0,
+    "inventory": [
+      "dc85816c7e98a90fa0377d62c5c26131addc0a8077bc3756b2441a6aa25aefc2",
+      "aarecords__0.json.gz",
+      995260
+    ],
+    "logical_bytes": 240279552,
+    "page_count": 58662,
+    "page_size": 4096,
+    "records": 995260
+  },
+  "fixture": {
+    "allocated_bytes": 84250624,
+    "author_bytes": 17048747,
+    "distinct_authors_in_first_10k": 4811,
+    "doi_entries": 673238,
+    "gzip_sha256": "dc85816c7e98a90fa0377d62c5c26131addc0a8077bc3756b2441a6aa25aefc2",
+    "jsonl_bytes": 386518218,
+    "jsonl_sha256": "80f9b79955b3bd720cd33c866737613590e558d757f3e5f8fce339448aaea50a",
+    "languages": {
+      "ara": 69950,
+      "deu": 80044,
+      "eng": 550497,
+      "fra": 119899,
+      "jpn": 80029,
+      "spa": 99581
+    },
+    "largest_record": 1361,
+    "logical_bytes": 73342411,
+    "missing_author": 99384,
+    "missing_year": 91172,
+    "rows": 1000000,
+    "seed": 414251,
+    "title_bytes": 65287468
+  },
+  "ingestion": {
+    "budget_bytes": 1073741824,
+    "elapsed_s": 22.241713209077716,
+    "linux_process_write_bytes": null,
+    "peak_allocated_beyond_input_bytes": 251727872,
+    "peak_allocated_bytes": 335978496,
+    "peak_logical_bytes": 313622118,
+    "peak_rss_bytes": 342523904,
+    "records": 995260,
+    "rows_per_second": 44747.45225982841,
+    "sampler_elapsed_s": 22.377839332912117,
+    "sys_s": 0.47136,
+    "user_s": 20.481957
+  },
+  "measurement_note": "10 ms polling is a lower bound on peak regular-file bytes; hardlinks counted once. Excludes filesystem metadata and externally stored input. No OS caches were dropped.",
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "python": "3.15.1 (main) [Clang 23.1.4 (https://github.com/llvm/llvm-project 7a941dfb2877a0b8cf30323fefa8 [python-build aarch64-apple-darwin: OpenSSL-free TLS+hashing (RTLS/rustls-graviola), mimalloc static, ThinLTO; src eba18a204a0a; https://github.com/laputa-systems/python-build]",
+  "schema": 1,
+  "scope": "Synthetic native metadata shard; no network.",
+  "search": {
+    "cache_note": "First pass after import, OS cache unflushed. Warm repetitions reopen normal read-only SQLite connections.",
+    "cases": {
+      "broad": {
+        "count": 20,
+        "first_pass_ns": 396334
+      },
+      "diacritics": {
+        "count": 1,
+        "first_pass_ns": 314959
+      },
+      "doi": {
+        "count": 1,
+        "first_pass_ns": 841625
+      },
+      "editions": {
+        "count": 2,
+        "first_pass_ns": 470666
+      },
+      "empty": {
+        "count": 0,
+        "first_pass_ns": 47916
+      },
+      "exact": {
+        "count": 1,
+        "first_pass_ns": 1045750
+      },
+      "field_prefix": {
+        "count": 2,
+        "first_pass_ns": 395083
+      },
+      "miss": {
+        "count": 0,
+        "first_pass_ns": 296958
+      },
+      "unicode": {
+        "count": 1,
+        "first_pass_ns": 342334
+      }
+    },
+    "warm_ns": {
+      "p50": 226292,
+      "p95": 331917,
+      "p99": 421292
+    },
+    "warm_samples": 180
+  },
+  "source_revision": "e00e5395ff68913d7234b81598acddb784114371",
+  "sqlite": "3.53.1"
+}
