@@ -1,0 +1,210 @@
+{
+ "segments": [
+  {
+   "path": "/private/tmp/swarm-pr1/native_aa.db",
+   "bytes": 1403236352,
+   "integrity": "ok",
+   "shards": [
+    [
+     "aarecords__10.json.gz",
+     "332656747ced1e8ac278090c5d268415fcc8dad696c0d6869d7fa59ab41cf1c8",
+     5299981
+    ]
+   ],
+   "items": 5299981,
+   "dois": 176188,
+   "ok": true
+  },
+  {
+   "path": "/private/tmp/swarm-pr1/native_aa.db.aarecords__0.json.gz.db",
+   "bytes": 1423757312,
+   "integrity": "ok",
+   "shards": [
+    [
+     "aarecords__0.json.gz",
+     "78428a0fb487ef12da0efddc9fe8e0d5e833206ac6d3eee67342c66565e8c715",
+     5303492
+    ]
+   ],
+   "items": 5303492,
+   "dois": 176745,
+   "ok": true
+  },
+  {
+   "path": "/private/tmp/swarm-pr1/native_aa.db.aarecords__1.json.gz.db",
+   "bytes": 1422499840,
+   "integrity": "ok",
+   "shards": [
+    [
+     "aarecords__1.json.gz",
+     "01675c9ae406dabb4724539da5450b6318f84e0c41f21ed03dc61ed70ae288ed",
+     5301655
+    ]
+   ],
+   "items": 5301655,
+   "dois": 177369,
+   "ok": true
+  },
+  {
+   "path": "/private/tmp/swarm-pr1/native_aa.db.aarecords__11.json.gz.db",
+   "bytes": 1403154432,
+   "integrity": "ok",
+   "shards": [
+    [
+     "aarecords__11.json.gz",
+     "c4f8dc8d7cdbd1ddc279e005178d4d6c03dbfe92d3a617a1b5931e3e94568118",
+     5301121
+    ]
+   ],
+   "items": 5301121,
+   "dois": 176444,
+   "ok": true
+  },
+  {
+   "path": "/private/tmp/swarm-pr1/native_aa.db.aarecords__2.json.gz.db",
+   "bytes": 1424404480,
+   "integrity": "ok",
+   "shards": [
+    [
+     "aarecords__2.json.gz",
+     "bbe48f14f8b64e4cc10dc71886434c7122c806876d361dba16da30830a161413",
+     5303928
+    ]
+   ],
+   "items": 5303928,
+   "dois": 176536,
+   "ok": true
+  },
+  {
+   "path": "/private/tmp/swarm-pr1/native_aa.db.aarecords__3.json.gz.db",
+   "bytes": 1421938688,
+   "integrity": "ok",
+   "shards": [
+    [
+     "aarecords__3.json.gz",
+     "4bd64251acb4bcc6e1cafcafe6ef9a928d448e5e9fc2884d7e0d4536e5eb1cdd",
+     5298353
+    ]
+   ],
+   "items": 5298353,
+   "dois": 176993,
+   "ok": true
+  },
+  {
+   "path": "/private/tmp/swarm-pr1/native_aa.db.aarecords__4.json.gz.db",
+   "bytes": 1423974400,
+   "integrity": "ok",
+   "shards": [
+    [
+     "aarecords__4.json.gz",
+     "20db746813ce2b11b28d5b7090011afe7020aaa349fe0848489a5e1346cfb603",
+     5304176
+    ]
+   ],
+   "items": 5304176,
+   "dois": 177365,
+   "ok": true
+  },
+  {
+   "path": "/private/tmp/swarm-pr1/native_aa.db.aarecords__5.json.gz.db",
+   "bytes": 1423831040,
+   "integrity": "ok",
+   "shards": [
+    [
+     "aarecords__5.json.gz",
+     "aea87ed32f7522fc818cbd235faba9b93e3f5f2ee8550e9b4f75ad68ef9f4d06",
+     5305986
+    ]
+   ],
+   "items": 5305986,
+   "dois": 176881,
+   "ok": true
+  },
+  {
+   "path": "/private/tmp/swarm-pr1/native_aa.db.aarecords__6.json.gz.db",
+   "bytes": 1423671296,
+   "integrity": "ok",
+   "shards": [
+    [
+     "aarecords__6.json.gz",
+     "4a9d0cc760c124d715bbeb29ff04581ceadc2a826000a0f65cf4b1e4e135cf46",
+     5303436
+    ]
+   ],
+   "items": 5303436,
+   "dois": 177667,
+   "ok": true
+  },
+  {
+   "path": "/private/tmp/swarm-pr1/native_aa.db.aarecords__7.json.gz.db",
+   "bytes": 1422864384,
+   "integrity": "ok",
+   "shards": [
+    [
+     "aarecords__7.json.gz",
+     "c321ab7574eb06151ed7a9c4d4f7b8668a884fa26738612ef92268322a52ec13",
+     5300803
+    ]
+   ],
+   "items": 5300803,
+   "dois": 177546,
+   "ok": true
+  },
+  {
+   "path": "/private/tmp/swarm-pr1/native_aa.db.aarecords__8.json.gz.db",
+   "bytes": 1422897152,
+   "integrity": "ok",
+   "shards": [
+    [
+     "aarecords__8.json.gz",
+     "2f6e6eecedbf0c7b52338f12f6e063f8edfd220446e6c0aa4f24246a3948e3ce",
+     5302617
+    ]
+   ],
+   "items": 5302617,
+   "dois": 177564,
+   "ok": true
+  },
+  {
+   "path": "/private/tmp/swarm-pr1/native_aa.db.aarecords__9.json.gz.db",
+   "bytes": 1423794176,
+   "integrity": "ok",
+   "shards": [
+    [
+     "aarecords__9.json.gz",
+     "1c3d908a46e59faee774f49c4ee9f243d8203d8cdaedc23cf29d93eb8f78e5d0",
+     5306500
+    ]
+   ],
+   "items": 5306500,
+   "dois": 176835,
+   "ok": true
+  }
+ ],
+ "total_records": 63632048,
+ "total_installed_bytes": 17040023552,
+ "bytes_per_record": 267.7899594242197,
+ "all_ok": true,
+ "queries": [
+  {
+   "query": "miss",
+   "count": 0,
+   "elapsed_ms": 4.697
+  },
+  {
+   "query": "unicode",
+   "count": 0,
+   "elapsed_ms": 2.967
+  },
+  {
+   "query": "diacritics",
+   "count": 0,
+   "elapsed_ms": 3.494
+  },
+  {
+   "query": "exact-id-shape",
+   "count": 0,
+   "elapsed_ms": 1.957
+  }
+ ]
+}

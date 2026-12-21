@@ -1,0 +1,13 @@
+{
+ "name": "aarecords__10.json.gz",
+ "path": "aa-index/shard-16/aa_derived_mirror_metadata_20260208/elasticsearch/aarecords__10.json.gz",
+ "compressed_bytes": 13533798372,
+ "sha256": "332656747ced1e8ac278090c5d268415fcc8dad696c0d6869d7fa59ab41cf1c8",
+ "records": 5299981,
+ "elapsed_s": 818.33,
+ "max_db_bytes": 8589934592,
+ "reserve_bytes": 21474836480,
+ "published": [
+  "/private/tmp/swarm-pr1/native_aa.db"
+ ]
+}
