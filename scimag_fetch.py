@@ -6,7 +6,7 @@ import re
 import shutil
 import tempfile
 from pathlib import Path
-from zipfile import BadZipFile, ZipFile
+from zipfile import BadZipFile, ZipFile, ZipInfo
 
 import archive_map
 import gather_manifests
@@ -17,7 +17,7 @@ from manifests import verify
 RESERVE = 512 * 1024**2
 
 
-def select(path, btih, zip_name):
+def select(path: Path, btih: str, zip_name: str) -> tuple[int, int]:
     listing = verify(path, btih)
     matches = re.findall(
         rb"^ *([0-9]+)\|\./(?:[^\r\n]+/)?"
@@ -32,7 +32,7 @@ def select(path, btih, zip_name):
     return int(idx), int(size.replace(b",", b""))
 
 
-def _member(zf, digest):
+def _member(zf: ZipFile, digest: str) -> ZipInfo:
     # Scan untrusted member bytes without ever using their names as filesystem paths.
     for info in zf.infolist():
         if info.is_dir():
@@ -49,7 +49,7 @@ def _member(zf, digest):
     raise ValueError("No PDF matched this scimag MD5")
 
 
-def _publish(archive, target, digest):
+def _publish(archive: Path, target: Path, digest: str) -> Path:
     payload = archive.parent / "paper"
     try:
         with ZipFile(archive) as zf:
@@ -68,11 +68,15 @@ def _publish(archive, target, digest):
     return target
 
 
-def _manifest(hit):
+def _manifest(hit: scimag.ScimagReference) -> tuple[Path, str]:
     record = archive_map.inventory(scimag.ROOT / "torrents.json").get(hit["name"])
     if record is None or record[2] != "scihub":
         raise ValueError("No unique matching scimag release")
-    btih, name, _, url = record
+    btih: object = record[0]
+    name: object = record[1]
+    url: object = record[3]
+    if not isinstance(btih, str) or not isinstance(name, str) or not isinstance(url, str):
+        raise TypeError("SciMag manifest row must contain text fields")
     path = scimag.ROOT / name
     if not path.exists():
         gather_manifests.CACHE.mkdir(exist_ok=True)
@@ -82,7 +86,7 @@ def _manifest(hit):
     return path, btih
 
 
-def download(doi, folder, timeout=600):
+def download(doi: str, folder: str | os.PathLike[str], timeout: int | float = 600) -> Path:
     hits = [h for h in scimag.lookup(doi) if re.fullmatch("[a-f0-9]{32}", h["md5"])]
     if len(hits) != 1:
         raise ValueError("No unique scimag record with a known MD5")

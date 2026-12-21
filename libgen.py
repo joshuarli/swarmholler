@@ -7,6 +7,7 @@ import os
 import re
 import sqlite3
 import tempfile
+from collections.abc import Iterator
 from contextlib import closing
 from pathlib import Path
 
@@ -19,7 +20,7 @@ TABLES = {"fiction": "fiction", "nonfiction": "updated"}
 FIELDS = ("id", "md5", "title", "author", "year", "language", "extension")
 
 
-def records(path, family):
+def records(path: Path, family: str) -> Iterator[tuple[str, int, bytes | None, str, str, str, str, str]]:
     """Read the selected columns by header, independent of SQL schema order."""
     with gzip.open(path, "rt", encoding="utf-8-sig", newline="") as stream:
         reader = csv.reader(stream, escapechar="\\", strict=True)
@@ -42,7 +43,7 @@ def records(path, family):
             yield family, int(key), digest, title, author, year, lang, extension.lower()
 
 
-def build(source=SOURCE):
+def build(source: Path = SOURCE) -> None:
     if DB.exists():
         raise FileExistsError(DB)
     with tempfile.TemporaryDirectory(dir=DB.parent) as tmp:
@@ -82,10 +83,11 @@ def build(source=SOURCE):
         os.link(path, DB)
 
 
-def search(q="", title="", author="", offset=0, limit=40):
+def search(q: str = "", title: str = "", author: str = "", offset: int = 0,
+           limit: int = 40) -> list[dict[str, object]]:
     text = q.strip()
     where = []
-    args = []
+    args: list[str | bytes | int] = []
     if match := re.fullmatch(r"(?:md5:)?([0-9a-f]{32})", text, re.I):
         where.append("md5=?")
         args.append(bytes.fromhex(match[1]))

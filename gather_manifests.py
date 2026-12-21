@@ -15,13 +15,15 @@ import sqlite3
 import tempfile
 import time
 from collections import defaultdict, deque
+from collections.abc import Mapping
 from contextlib import closing
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
-from http.client import HTTPException
+from http.client import HTTPException, HTTPMessage
 from pathlib import Path
+from typing import IO, NotRequired, TypedDict
 from urllib.error import HTTPError, URLError
-from urllib.request import HTTPRedirectHandler, build_opener
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import archive_map
 
@@ -30,14 +32,64 @@ DEFAULT_GROUPS = "libgen_rs_non_fic,libgen_rs_fic,libgen_li_magazines,libgen_li_
 MAX_BYTES = 128 * 1024**2
 
 
+class ManifestRecord(TypedDict):
+    btih: str
+    display_name: str
+    group_name: str
+    url: str
+    obsolete: int
+    is_metadata: NotRequired[int]
+    torrent_size: NotRequired[int]
+
+
+def read_inventory(path: Path) -> list[ManifestRecord]:
+    payload: object = json.loads(path.read_bytes())
+    if not isinstance(payload, list):
+        raise ValueError("Expected an inventory array")
+    records: list[ManifestRecord] = []
+    for row in payload:
+        if not isinstance(row, dict):
+            raise ValueError("Expected an inventory record")
+        fields = {key: value for key, value in row.items() if isinstance(key, str)}
+        btih = fields["btih"]
+        name = fields["display_name"]
+        group = fields["group_name"]
+        url = fields["url"]
+        obsolete = fields["obsolete"]
+        if not (
+            isinstance(btih, str) and isinstance(name, str)
+            and isinstance(group, str) and isinstance(url, str)
+            and isinstance(obsolete, int)
+        ):
+            raise ValueError("Invalid manifest inventory fields")
+        record = ManifestRecord(
+            btih=btih, display_name=name, group_name=group, url=url, obsolete=obsolete,
+        )
+        if "is_metadata" in fields:
+            is_metadata = fields["is_metadata"]
+            if not isinstance(is_metadata, int):
+                raise ValueError("Invalid manifest metadata flag")
+            record["is_metadata"] = is_metadata
+        if "torrent_size" in fields:
+            size = fields["torrent_size"]
+            if not isinstance(size, int):
+                raise ValueError("Invalid manifest byte size")
+            record["torrent_size"] = size
+        records.append(record)
+    return records
+
+
 class ReplayOnly(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
+    def redirect_request(
+        self, req: Request, fp: IO[bytes], code: int, msg: str,
+        headers: HTTPMessage, newurl: str,
+    ) -> Request | None:
         if not newurl.startswith("https://web.archive.org/web/"):
             raise ValueError("Redirect outside archived replay")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def retry_seconds(value):
+def retry_seconds(value: str | None) -> float:
     if not value:
         return 0
     if value.strip().isdigit():
@@ -50,9 +102,9 @@ def retry_seconds(value):
         return 0
 
 
-def fetch(row, target, snapshot):
+def fetch(row: Mapping[str, object], target: Path, snapshot: str) -> None:
     url = row["url"]
-    if not url.startswith(
+    if not isinstance(url, str) or not url.startswith(
         "https://annas-archive.gl/dyn/small_file/torrents/"
     ) or not url.endswith(".torrent"):
         raise ValueError("Unexpected source URL")
@@ -78,21 +130,21 @@ def fetch(row, target, snapshot):
             pass
 
 
-def run(args):
+def run(args: argparse.Namespace) -> bool:
     CACHE.mkdir(exist_ok=True)
-    records = json.loads(args.inventory.read_bytes())
+    records = read_inventory(args.inventory)
     groups = list(dict.fromkeys(args.groups.split(",")))
     unknown = set(groups) - {row["group_name"] for row in records}
     if unknown:
         raise SystemExit("Unknown groups: " + ", ".join(sorted(unknown)))
-    pending = defaultdict(deque)
+    pending: defaultdict[str, deque[ManifestRecord]] = defaultdict(deque)
     archive_map.build(args.inventory, [])
     with closing(sqlite3.connect(archive_map.DB, timeout=30)) as db:
         db.execute(
             "create table if not exists backoff (key text primary key, until real)"
         )
 
-        def cooldown(key, seconds):
+        def cooldown(key: str, seconds: float) -> None:
             with db:
                 db.execute(
                     "insert or replace into backoff values(?,?)",

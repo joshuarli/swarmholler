@@ -1,0 +1,342 @@
+{
+  "cpu_model": "Intel(R) Xeon(R) Platinum 8573C",
+  "display_spike": {
+    "accepted_rows": 248815,
+    "fixture": {
+      "author_bytes": 4258739,
+      "distinct_authors_in_first_10k": 4811,
+      "doi_entries": 168492,
+      "gzip_sha256": "fe341ba0d0d4ddd3eac0c754e62d97002e31dc2fee2c0d16dbd0d3dd7b0a9213",
+      "jsonl_bytes": 96626903,
+      "jsonl_sha256": "48735f89c42b3260b9d81fa9f84007a91f5f89675267a48640b91c7c738cbc8f",
+      "languages": {
+        "ara": 17382,
+        "deu": 20207,
+        "eng": 137401,
+        "fra": 29934,
+        "jpn": 20185,
+        "spa": 24891
+      },
+      "largest_record": 1361,
+      "missing_author": 24917,
+      "missing_year": 22669,
+      "rows": 250000,
+      "seed": 414251,
+      "title_bytes": 16318185
+    },
+    "host_contention_note": "An independent fixture job shared the host; p95 timing is exploratory.",
+    "installed_allocated_bytes": 60092416,
+    "items_page_bytes": 40796160,
+    "schema": 1,
+    "scope": "Synthetic storage-only prototype. Retains baseline index/identifier bytes by accounting; no replacement search implementation, schema, ABI, mutation support, or promotion.",
+    "variants": [
+      {
+        "allocated_bytes": 14749696,
+        "blocks": 7776,
+        "compared_rows": 512,
+        "compressed_payload_bytes": 14653572,
+        "illustrative_bytes_replacing_only_items": 34045952,
+        "offset_table_bytes": 93312,
+        "original_json_bytes": 40664114,
+        "random_display_p95_ns": 153447,
+        "rows_per_block": 32,
+        "sqlite_display_p95_ns": 17018
+      },
+      {
+        "allocated_bytes": 13012992,
+        "blocks": 3888,
+        "compared_rows": 512,
+        "compressed_payload_bytes": 12959979,
+        "illustrative_bytes_replacing_only_items": 32309248,
+        "offset_table_bytes": 46656,
+        "original_json_bytes": 40660226,
+        "random_display_p95_ns": 301262,
+        "rows_per_block": 64,
+        "sqlite_display_p95_ns": 30706
+      },
+      {
+        "allocated_bytes": 11784192,
+        "blocks": 1944,
+        "compared_rows": 512,
+        "compressed_payload_bytes": 11757734,
+        "illustrative_bytes_replacing_only_items": 31080448,
+        "offset_table_bytes": 23328,
+        "original_json_bytes": 40658282,
+        "random_display_p95_ns": 435626,
+        "rows_per_block": 128,
+        "sqlite_display_p95_ns": 24279
+      },
+      {
+        "allocated_bytes": 10969088,
+        "blocks": 972,
+        "compared_rows": 512,
+        "compressed_payload_bytes": 10956594,
+        "illustrative_bytes_replacing_only_items": 30265344,
+        "offset_table_bytes": 11664,
+        "original_json_bytes": 40657310,
+        "random_display_p95_ns": 834770,
+        "rows_per_block": 256,
+        "sqlite_display_p95_ns": 64525
+      },
+      {
+        "allocated_bytes": 10260480,
+        "blocks": 243,
+        "compared_rows": 512,
+        "compressed_payload_bytes": 10252615,
+        "illustrative_bytes_replacing_only_items": 29556736,
+        "offset_table_bytes": 2916,
+        "original_json_bytes": 40656581,
+        "random_display_p95_ns": 2858687,
+        "rows_per_block": 1024,
+        "sqlite_display_p95_ns": 87540
+      }
+    ]
+  },
+  "schema": 1,
+  "stream": {
+    "10000": {
+      "database": {
+        "allocated_bytes": 2420736,
+        "dbstat_bytes": {
+          "dois": 212992,
+          "items": 1622016,
+          "releases": 4096,
+          "shards": 4096,
+          "sqlite_autoindex_items_1": 270336,
+          "sqlite_autoindex_releases_1": 4096,
+          "sqlite_autoindex_shards_1": 4096,
+          "sqlite_schema": 4096,
+          "terms_config": 4096,
+          "terms_data": 286720,
+          "terms_idx": 4096
+        },
+        "doi_entries": 6756,
+        "exact_plan": [
+          [
+            3,
+            0,
+            39,
+            "SEARCH items USING INDEX sqlite_autoindex_items_1 (rid=?)"
+          ]
+        ],
+        "freelist": 0,
+        "inventory": [
+          "7de199e0f06f1cf851c961e70e4cffe9331a3339f74bb1f6034a28ed4b686e2c",
+          "aarecords__0.json.gz",
+          9952
+        ],
+        "logical_bytes": 2420736,
+        "page_count": 591,
+        "page_size": 4096,
+        "records": 9952
+      },
+      "elapsed_including_synthetic_producer_s": 0.5909173189998,
+      "fixture": {
+        "allocated_bytes": 737280,
+        "author_bytes": 169134,
+        "distinct_authors_in_first_10k": 4811,
+        "doi_entries": 6786,
+        "gzip_sha256": "7de199e0f06f1cf851c961e70e4cffe9331a3339f74bb1f6034a28ed4b686e2c",
+        "jsonl_bytes": 3864721,
+        "jsonl_sha256": "dc18b55613670830f8cb0d2d154bf9e9a58fcaf7b9584350e925930d7dc6073d",
+        "languages": {
+          "ara": 699,
+          "deu": 871,
+          "eng": 5492,
+          "fra": 1211,
+          "jpn": 793,
+          "spa": 934
+        },
+        "largest_record": 1273,
+        "logical_bytes": 734567,
+        "missing_author": 1020,
+        "missing_year": 869,
+        "rows": 10000,
+        "seed": 414251,
+        "title_bytes": 652483
+      },
+      "importer_stdout": "aarecords__0.json.gz 9952 new records",
+      "local_compressed_staging_bytes": 0,
+      "max_db_bytes": 8388608,
+      "notes": "No compressed input file was created; counts only sampled regular files, not kernel pipe buffers, external source storage, or filesystem metadata.",
+      "peak_allocated_bytes": 2420736,
+      "peak_logical_bytes": 2420736,
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+      "schema": 1,
+      "search": {
+        "cache_note": "First pass after import, OS cache unflushed. Warm repetitions reopen normal read-only SQLite connections.",
+        "cases": {
+          "broad": {
+            "count": 20,
+            "first_pass_ns": 529337
+          },
+          "diacritics": {
+            "count": 1,
+            "first_pass_ns": 279071
+          },
+          "doi": {
+            "count": 1,
+            "first_pass_ns": 281667
+          },
+          "editions": {
+            "count": 2,
+            "first_pass_ns": 361477
+          },
+          "empty": {
+            "count": 0,
+            "first_pass_ns": 24314
+          },
+          "exact": {
+            "count": 1,
+            "first_pass_ns": 1207390
+          },
+          "field_prefix": {
+            "count": 2,
+            "first_pass_ns": 282305
+          },
+          "miss": {
+            "count": 0,
+            "first_pass_ns": 256539
+          },
+          "unicode": {
+            "count": 1,
+            "first_pass_ns": 346909
+          }
+        },
+        "warm_ns": {
+          "p50": 311781,
+          "p95": 997625,
+          "p99": 1831942
+        },
+        "warm_samples": 180
+      },
+      "source_revision": "9e8665b1c1faebe81fdbc182ca2e02fecb7b3d91",
+      "tested_worktree_revision": "ca913e8227238a224b5ad72c315605dd84c6b5de",
+      "zlib": "1.4"
+    },
+    "1000000": {
+      "database": {
+        "allocated_bytes": 240279552,
+        "dbstat_bytes": {
+          "dois": 21499904,
+          "items": 163282944,
+          "releases": 4096,
+          "shards": 4096,
+          "sqlite_autoindex_items_1": 27660288,
+          "sqlite_autoindex_releases_1": 4096,
+          "sqlite_autoindex_shards_1": 4096,
+          "sqlite_schema": 4096,
+          "terms_config": 4096,
+          "terms_data": 27795456,
+          "terms_idx": 16384
+        },
+        "doi_entries": 670007,
+        "exact_plan": [
+          [
+            3,
+            0,
+            39,
+            "SEARCH items USING INDEX sqlite_autoindex_items_1 (rid=?)"
+          ]
+        ],
+        "freelist": 0,
+        "inventory": [
+          "dc85816c7e98a90fa0377d62c5c26131addc0a8077bc3756b2441a6aa25aefc2",
+          "aarecords__0.json.gz",
+          995260
+        ],
+        "logical_bytes": 240279552,
+        "page_count": 58662,
+        "page_size": 4096,
+        "records": 995260
+      },
+      "elapsed_including_synthetic_producer_s": 51.209523195999964,
+      "fixture": {
+        "allocated_bytes": 73342976,
+        "author_bytes": 17048747,
+        "distinct_authors_in_first_10k": 4811,
+        "doi_entries": 673238,
+        "gzip_sha256": "dc85816c7e98a90fa0377d62c5c26131addc0a8077bc3756b2441a6aa25aefc2",
+        "jsonl_bytes": 386518218,
+        "jsonl_sha256": "80f9b79955b3bd720cd33c866737613590e558d757f3e5f8fce339448aaea50a",
+        "languages": {
+          "ara": 69950,
+          "deu": 80044,
+          "eng": 550497,
+          "fra": 119899,
+          "jpn": 80029,
+          "spa": 99581
+        },
+        "largest_record": 1361,
+        "logical_bytes": 73342411,
+        "missing_author": 99384,
+        "missing_year": 91172,
+        "rows": 1000000,
+        "seed": 414251,
+        "title_bytes": 65287468
+      },
+      "importer_stdout": "aarecords__0.json.gz 100000 new records pending commit\naarecords__0.json.gz 200000 new records pending commit\naarecords__0.json.gz 300000 new records pending commit\naarecords__0.json.gz 400000 new records pending commit\naarecords__0.json.gz 500000 new records pending commit\naarecords__0.json.gz 600000 new records pending commit\naarecords__0.json.gz 700000 new records pending commit\naarecords__0.json.gz 800000 new records pending commit\naarecords__0.json.gz 900000 new records pending commit\naarecords__0.json.gz 995260 new records",
+      "local_compressed_staging_bytes": 0,
+      "max_db_bytes": 536870912,
+      "notes": "No compressed input file was created; counts only sampled regular files, not kernel pipe buffers, external source storage, or filesystem metadata.",
+      "peak_allocated_bytes": 240283648,
+      "peak_logical_bytes": 240279552,
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+      "schema": 1,
+      "search": {
+        "cache_note": "First pass after import, OS cache unflushed. Warm repetitions reopen normal read-only SQLite connections.",
+        "cases": {
+          "broad": {
+            "count": 20,
+            "first_pass_ns": 402693
+          },
+          "diacritics": {
+            "count": 1,
+            "first_pass_ns": 388688
+          },
+          "doi": {
+            "count": 1,
+            "first_pass_ns": 281605
+          },
+          "editions": {
+            "count": 2,
+            "first_pass_ns": 1031991
+          },
+          "empty": {
+            "count": 0,
+            "first_pass_ns": 65663
+          },
+          "exact": {
+            "count": 1,
+            "first_pass_ns": 1846949
+          },
+          "field_prefix": {
+            "count": 2,
+            "first_pass_ns": 548992
+          },
+          "miss": {
+            "count": 0,
+            "first_pass_ns": 330942
+          },
+          "unicode": {
+            "count": 1,
+            "first_pass_ns": 369532
+          }
+        },
+        "warm_ns": {
+          "p50": 370414,
+          "p95": 754354,
+          "p99": 844255
+        },
+        "warm_samples": 180
+      },
+      "source_revision": "9e8665b1c1faebe81fdbc182ca2e02fecb7b3d91",
+      "tested_worktree_revision": "ca913e8227238a224b5ad72c315605dd84c6b5de",
+      "zlib": "1.4"
+    }
+  },
+  "stream_published_tree": "d9425672b3af6af63d2c1aa711a040092888adb3",
+  "workspace_filesystem": "Linux ext-family"
+}

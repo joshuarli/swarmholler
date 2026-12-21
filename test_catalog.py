@@ -9,21 +9,35 @@ from pathlib import Path
     Path("swarmholler.db").exists(), "Build the book catalog for integration tests"
 )
 class Catalog(unittest.TestCase):
-    def query(self, *args):
-        return json.loads(
+    def query(self, *args: str) -> list[dict[str, object]]:
+        value: object = json.loads(
             subprocess.check_output(
                 ["./swarmholler", "--json", "--catalog", "books", *args]
             )
         )
+        assert isinstance(value, list)
+        hits: list[dict[str, object]] = []
+        for row in value:
+            assert isinstance(row, dict)
+            hit: dict[str, object] = {}
+            for key, field in row.items():
+                assert isinstance(key, str)
+                hit[key] = field
+            hits.append(hit)
+        return hits
 
     def test_fields_and_hash(self):
         hits = self.query("-a", "Le Guin", "-t", "darkness")
         self.assertTrue(hits)
         for r in hits:
-            self.assertIn("guin", r["author"].lower())
-            self.assertIn("darkness", r["title"].lower())
+            author, title = r["author"], r["title"]
+            assert isinstance(author, str) and isinstance(title, str)
+            self.assertIn("guin", author.lower())
+            self.assertIn("darkness", title.lower())
         item = next(x for x in hits if x["md5"])
-        self.assertIn(item, self.query(item["md5"].upper()))
+        digest = item["md5"]
+        assert isinstance(digest, str)
+        self.assertIn(item, self.query(digest.upper()))
 
     def test_prefix(self):
         self.assertTrue(self.query("-t", "cryptograph*"))
@@ -44,11 +58,17 @@ class Catalog(unittest.TestCase):
             text=True,
         ) as p:
             try:
+                assert p.stdout is not None
                 base = p.stdout.readline().strip()
 
-                def page(n):
+                def page(n: int) -> list[object]:
                     with http.urlopen(base + "search?q=algebra&offset=" + str(n)) as r:
-                        return json.load(r)
+                        result: object = json.load(r)
+                    assert isinstance(result, list)
+                    rows: list[object] = []
+                    for row in result:
+                        rows.append(row)
+                    return rows
 
                 self.assertEqual(len(page(0)), 41)
                 self.assertEqual(page(0)[40], page(40)[0])

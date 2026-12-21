@@ -12,8 +12,10 @@ import sqlite3
 import tarfile
 import tempfile
 import time
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import closing
 from pathlib import Path
+from typing import IO, Protocol
 
 import archive_map
 from mirror_manifests import CACHE, INVENTORY, RESERVE, releases
@@ -23,23 +25,45 @@ NAME_HASH = re.compile(r"(?<![a-f0-9])([0-9a-f]{32})(?![a-f0-9])", re.I)
 EXT = re.compile(r"[.]([a-z0-9]{1,12})$", re.I)
 
 
-def mapped_files(torrent, release):
+class TorrentFiles(Protocol):
+    def file_name(self, index: int, /) -> str: ...
+
+    def file_size(self, index: int, /) -> int: ...
+
+
+class TorrentHashes(Protocol):
+    @property
+    def v1(self) -> object: ...
+
+
+class TorrentInfo(Protocol):
+    def files(self) -> TorrentFiles: ...
+
+    def num_files(self) -> int: ...
+
+    def info_hashes(self) -> TorrentHashes: ...
+
+
+def mapped_files(torrent: TorrentInfo, release: int | None) -> Iterator[tuple[bytes, int | None, int, int, str]]:
     files = torrent.files()
     for i in range(torrent.num_files()):
         name = files.file_name(i)
         hits = NAME_HASH.findall(name)
         if len(hits) == 1:
             ext = EXT.search(name)
+            suffix: object = ext[1].lower() if ext else ""
+            if not isinstance(suffix, str):
+                raise TypeError("Manifest file extension must be text")
             yield (
                 bytes.fromhex(hits[0]),
                 release,
                 i + 1,
                 files.file_size(i),
-                ext[1].lower() if ext else "",
+                suffix,
             )
 
 
-def publish(data, h):
+def publish(data: bytes, h: str) -> Path:
     target = CACHE / (h + ".torrent")
     if not target.exists():
         with tempfile.NamedTemporaryFile(dir=CACHE) as tmp:
@@ -52,7 +76,8 @@ def publish(data, h):
     return target
 
 
-def stream(source, db, records, parser):
+def stream(source: IO[bytes], db: sqlite3.Connection, records: Mapping[str, Mapping[str, object]],
+           parser: Callable[[bytes], TorrentInfo]) -> dict[str, int]:
     done = {r[0] for r in db.execute("select btih from releases")}
     checked = added = paths = outside = failed = 0
     flush = time.monotonic()
@@ -65,7 +90,10 @@ def stream(source, db, records, parser):
             if checked % 100 == 0 and shutil.disk_usage(CACHE).free < RESERVE:
                 raise OSError("Low disk space")
             # Member paths never reach the filesystem. Cache names are hashes.
-            with tar.extractfile(member) as inp:
+            inp = tar.extractfile(member)
+            if inp is None:
+                raise ValueError("Regular manifest member has no readable payload")
+            with inp:
                 data = inp.read()
             checked += 1
             try:
@@ -119,7 +147,7 @@ def stream(source, db, records, parser):
     )
 
 
-def run(path):
+def run(path: Path) -> dict[str, int]:
     import libtorrent as lt
 
     records = releases(INVENTORY)

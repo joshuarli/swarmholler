@@ -48,12 +48,9 @@ class Routing(unittest.TestCase):
                 ("nonfiction", 999, "r_000.torrent"),
                 ("nonfiction", 1000, "r_1000.torrent"),
             ]:
-                self.assertEqual(
-                    releases.libgen_release({"source_id": f"libgenrs:{family}:{key}"})[
-                        "name"
-                    ],
-                    name,
-                )
+                release = releases.libgen_release({"source_id": f"libgenrs:{family}:{key}"})
+                assert release is not None
+                self.assertEqual(release["name"], name)
 
     def test_mismatch_prevents_retrieval(self):
         with (
@@ -127,12 +124,8 @@ class Routing(unittest.TestCase):
             )
             with patch.object(releases, "INVENTORY", inventory):
                 self.assertIsNone(releases.ref(name))
-                self.assertEqual(
-                    releases.libgen_release(dict(source_id="libgenrs:fiction:2535001"))[
-                        "btih"
-                    ],
-                    "b" * 40,
-                )
-                self.assertEqual(
-                    releases.ref("external/libgen_li_fic/" + name)["btih"], "a" * 40
-                )
+                rs_release = releases.libgen_release(dict(source_id="libgenrs:fiction:2535001"))
+                li_release = releases.ref("external/libgen_li_fic/" + name)
+                assert rs_release is not None and li_release is not None
+                self.assertEqual(rs_release["btih"], "b" * 40)
+                self.assertEqual(li_release["btih"], "a" * 40)

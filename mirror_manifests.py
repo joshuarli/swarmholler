@@ -10,14 +10,15 @@ import shutil
 import sqlite3
 import time
 from collections import Counter
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from collections.abc import Mapping, Set
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import closing
 from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError
 
 import archive_map
-from gather_manifests import CACHE, fetch, retry_seconds
+from gather_manifests import CACHE, ManifestRecord, fetch, read_inventory, retry_seconds
 from releases import INVENTORY
 
 WORKERS = 2
@@ -25,8 +26,12 @@ INTERVAL = 4
 RESERVE = 24 * 1024**3
 
 
-def releases(path):
-    records = json.loads(path.read_bytes())
+Priority = tuple[bool, int, int, int, str]
+Task = tuple[float, Priority, int]
+
+
+def releases(path: Path) -> dict[str, ManifestRecord]:
+    records = read_inventory(path)
     by_hash = {row["btih"].lower(): row for row in records}
     if len(records) != len(by_hash) or any(
         not re.fullmatch("[0-9a-f]{40}", h) for h in by_hash
@@ -35,13 +40,13 @@ def releases(path):
     return by_hash
 
 
-def cache_files():
+def cache_files() -> set[str]:
     return {
         p.stem for p in CACHE.glob("*.torrent") if re.fullmatch("[a-f0-9]{40}", p.stem)
     }
 
 
-def status(path=INVENTORY):
+def status(path: Path = INVENTORY) -> dict[str, int] | None:
     if not path.is_file() or not archive_map.DB.exists():
         return None
     records = releases(path)
@@ -57,8 +62,10 @@ def status(path=INVENTORY):
     )
 
 
-def prepare(db, records, path):
-    done = {h for (h,) in db.execute("select btih from releases")}
+def prepare(
+    db: sqlite3.Connection, records: Mapping[str, ManifestRecord], path: Path,
+) -> set[str]:
+    done = {str(h) for (h,) in db.execute("select btih from releases") if isinstance(h, str)}
     cached = cache_files()
     for h, r in records.items():
         name = r["display_name"]
@@ -76,9 +83,14 @@ def prepare(db, records, path):
     return done & cached
 
 
-def queue(records, done, cached, deferred):
-    tasks = []
-    position = Counter()
+def queue(
+    records: Mapping[str, ManifestRecord],
+    done: Set[str],
+    cached: Set[str],
+    deferred: Mapping[str, float],
+) -> list[Task]:
+    tasks: list[Task] = []
+    position: Counter[tuple[int, str]] = Counter()
     for h, row in records.items():
         if h in done:
             continue
@@ -98,7 +110,7 @@ def queue(records, done, cached, deferred):
     return tasks
 
 
-def run(path):
+def run(path: Path) -> None:
     records = releases(path)
     CACHE.mkdir(exist_ok=True)
     with (
@@ -120,15 +132,15 @@ def run(path):
             "Starting with", len(done), "verified;", len(tasks), "remaining", flush=True
         )
 
-        def cooldown(key, deadline):
+        def cooldown(key: str, deadline: float) -> None:
             with db:
                 db.execute(
                     "insert or replace into backoff values(?,?)", (key, deadline)
                 )
 
-        active = {}
+        active: dict[Future[Path], tuple[Priority, int]] = {}
         consecutive = 0
-        next_start = 0
+        next_start: float = 0
         with ThreadPoolExecutor(WORKERS) as pool:
             while tasks or active:
                 now = time.time()
@@ -180,7 +192,7 @@ def run(path):
                         consecutive = 0
                     except (OSError, ValueError, HTTPException) as exc:
                         code = exc.code if isinstance(exc, HTTPError) else 0
-                        pause = 0
+                        pause: float = 0
                         if isinstance(exc, HTTPError):
                             pause = retry_seconds(exc.headers.get("Retry-After"))
                             exc.close()
@@ -216,7 +228,7 @@ def run(path):
         )
 
 
-def get(row, target):
+def get(row: Mapping[str, object], target: Path) -> Path:
     if not target.exists():
         fetch(row, target, "20261210000000")
     return target

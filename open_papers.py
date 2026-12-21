@@ -14,7 +14,7 @@ from urllib.parse import quote, urlsplit
 MAX_PDF = 64 * 1024**2
 
 
-def normalize(doi):
+def normalize(doi: str) -> str:
     value = re.sub(r"^(?:doi:\s*|https?://(?:dx\.)?doi\.org/)", "", doi.strip().lower())
     if not re.fullmatch(r"10\.\d{4,9}/[^\s\x00-\x1f]{1,512}", value) or any(
         p in {".", ".."} for p in value.split("/")
@@ -23,14 +23,14 @@ def normalize(doi):
     return value
 
 
-def _remaining(deadline):
+def _remaining(deadline: float) -> float:
     delay = deadline - time.monotonic()
     if delay <= 0:
         raise TimeoutError("Paper retrieval timed out")
     return delay
 
 
-def _fetch(url, path, limit, deadline):
+def _fetch(url: str, path: Path, limit: int, deadline: float) -> None:
     for _ in range(5):
         parts = urlsplit(url)
         if (
@@ -60,6 +60,7 @@ def _fetch(url, path, limit, deadline):
                     "%{http_code} %{redirect_url}",
                     url,
                 ],
+                check=False,
                 capture_output=True,
                 timeout=delay,
             )
@@ -77,7 +78,7 @@ def _fetch(url, path, limit, deadline):
     raise ValueError("Too many redirects")
 
 
-def _validate(path, deadline):
+def _validate(path: Path, deadline: float) -> None:
     with path.open("rb") as f:
         if not f.read(8).startswith(b"%PDF-"):
             raise ValueError("Expected a PDF")
@@ -97,7 +98,7 @@ def _validate(path, deadline):
             raise ValueError("PDF did not pass pdfinfo validation") from e
 
 
-def download(doi, folder, timeout=60):
+def download(doi: str, folder: str | os.PathLike[str], timeout: int | float = 60) -> Path:
     """Download the first working OpenAlex OA copy, returning its local path."""
     deadline = time.monotonic() + timeout
     doi = normalize(doi)
@@ -134,6 +135,7 @@ def download(doi, folder, timeout=60):
         )
         if not urls:
             raise ValueError(f"No open PDF location in OpenAlex for {doi}")
+        problem = ""
         for url in list(urls)[:4]:
             pdf = Path(temp) / "paper"
             pdf.unlink(missing_ok=True)

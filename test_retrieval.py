@@ -12,9 +12,10 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from retrieval import download, select
+from test_archive_map import BencodeValue
 
 
-def encode(value):
+def encode(value: BencodeValue) -> bytes:
     if isinstance(value, int):
         return b"i" + str(value).encode() + b"e"
     if isinstance(value, bytes):
@@ -26,18 +27,28 @@ def encode(value):
     )
 
 
+class TrackerServer(ThreadingHTTPServer):
+    peer_port: int
+
+    def __init__(self) -> None:
+        super().__init__(("127.0.0.1", 0), Tracker)
+        self.ready = threading.Event()
+
+
 class Tracker(BaseHTTPRequestHandler):
-    def log_message(self, *a):
+    def log_message(self, format: str, *args: object) -> None:
         pass
 
     def do_GET(self):
+        server = self.server
+        assert isinstance(server, TrackerServer)
         params = parse_qs(urlsplit(self.path).query)
         peers = b""
         if params.get("left") == ["0"]:
-            self.server.port = int(params["port"][0])
-            self.server.ready.set()
-        elif self.server.ready.is_set():
-            peers = socket.inet_aton("127.0.0.1") + struct.pack("!H", self.server.port)
+            server.peer_port = int(params["port"][0])
+            server.ready.set()
+        elif server.ready.is_set():
+            peers = socket.inet_aton("127.0.0.1") + struct.pack("!H", server.peer_port)
         data = encode({b"interval": 2, b"peers": peers})
         self.send_response(200)
         self.send_header("Content-Length", str(len(data)))
@@ -52,9 +63,8 @@ class Retrieval(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
         self.out = root / "out"
-        self.tracker = ThreadingHTTPServer(("127.0.0.1", 0), Tracker)
+        self.tracker = TrackerServer()
         self.addCleanup(self.tracker.server_close)
-        self.tracker.ready = threading.Event()
         self.seed = root / "seed"
         folder = self.seed / "sample"
         folder.mkdir(parents=True)
@@ -67,7 +77,7 @@ class Retrieval(unittest.TestCase):
             hashlib.sha1(allbytes[i : i + 16384]).digest()
             for i in range(0, len(allbytes), 16384)
         )
-        info = {
+        info: dict[bytes, BencodeValue] = {
             b"name": b"sample",
             b"files": [
                 {b"length": len(f), b"path": [str(i + 1).encode()]}
@@ -130,7 +140,7 @@ class Retrieval(unittest.TestCase):
                 download(self.path, self.hit, self.out, local=True)
 
     def test_bad_digest(self):
-        def wrong(cmd, **kwargs):
+        def wrong(cmd: list[str], *, check: bool, timeout: int) -> None:
             folder = Path(next(s[6:] for s in cmd if s.startswith("--dir=")))
             (folder / "book").write_bytes(b"x" * len(self.book))
 

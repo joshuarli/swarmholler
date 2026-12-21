@@ -15,7 +15,7 @@ import scimag
 ROOT = Path(__file__).resolve().parent
 
 
-def progress():
+def progress() -> list[tuple[str, str, int]]:
     info = []
     for source in ("journals.log", "first-book.log", "sync.log"):
         path = ROOT / "aa-index" / source
@@ -25,27 +25,32 @@ def progress():
             stream.seek(max(0, path.stat().st_size - 65536))
             text = stream.read().decode("utf8", "replace")
         if source == "sync.log":
-            steps = re.findall(
+            steps = list(re.finditer(
                 r"^(aarecords[^ ]+) (\d+) new records pending commit", text, re.M
-            )
+            ))
             if steps and "Traceback" not in text:
-                name, n = steps[-1]
+                name, n = steps[-1][1], steps[-1][2]
+                if not isinstance(name, str):
+                    raise ValueError("inventory progress log lacks a shard name")
                 info.append((name, "importing", int(n)))
             if "Traceback" in text or "Paused before" in text:
                 info.append(("sync.log", "check log", 0))
         if "Status Legend:" in text:
             text = text.rsplit("Status Legend:", 1)[1]
-        steps = re.findall(
+        steps = list(re.finditer(
             r"\((\d+)%\) CN:[^\n]*\nFILE: [^\n]*?/(aarecords[^/\s]+[.]json[.]gz)",
             text,
             re.S,
-        )
+        ))
         if steps:
-            info.append((steps[-1][1], "download", int(steps[-1][0])))
+            name = steps[-1][2]
+            if not isinstance(name, str):
+                raise ValueError("inventory download log lacks a shard name")
+            info.append((name, "download", int(steps[-1][1])))
     return info
 
 
-def report():
+def report() -> dict[str, object]:
     data = {}
     for k in federation.installed():
         if k == "native":

@@ -6,6 +6,37 @@ Status: proposed / ready to execute. No performance target below is a measured r
 
 Make the largest practical local catalog fit on a laptop with very limited free disk, without mandatory cloud services or dependence on a large staging disk. Optimize peak allocated bytes, installed bytes, ingest throughput, search quality, latency and RSS together. Prefer small, portable and independently verifiable artifacts. macOS arm64 is the primary qualification platform; Linux x86_64/arm64 is secondary. Keep the Python/SQLite baseline until a measured alternative earns its complexity.
 
+## Execution checkpoint
+
+- P0 synthetic native-shard baseline is reproducible at 10k and 1M rows.
+  [Measured evidence, scope and follow-ups](benchmarks/README.md) includes
+  fixture distributions, exact goldens, component accounting, timings and
+  four exploratory SQLite variants. No storage winner promoted.
+- P1's local shard path has bounded record reads, an opt-in SQLite
+  database-byte cap/free reserve, a checksum gate and no-copy publication
+  with idempotent completed retries. The compressed input is preserved.
+  The independently checksummed stdin path also imports forward-only gzip
+  without staging any input file (qualified at one million synthetic rows).
+- A P3 display-block spike demonstrated a potential 43–51% size reduction
+  by component accounting, with material isolated display-read overhead.
+  The subsequent 250k-row shadow search has complete ordered-result parity
+  and measures 33–36% smaller actual files; 32-row lazy blocks are the
+  next candidate, not a production backend.
+- Direct 32-row construction eliminated the full intermediate metadata DB in a
+  research-only 250k synthetic experiment: 100.28 MB to 40.04 MB sampled peak,
+  identical ordered results, and rollback on an exhausted 8 MiB scratch mount.
+  The compact format remains unpromoted (160.9 B/row versus the 100 B goal).
+- Optional direct DOI stem factoring saved a further 1,114,112 bytes (2.78%)
+  on the same 250k synthetic fixture without changing ordered hit results;
+  the format remains research-only and well above the 100 B/row target.
+- Fleet-pinned Buildlib development inputs restore on native Linux x86-64
+  musl; the offline gate is green. Whole-repository strict lint/types and
+  platform/fleet onboarding remain open; see [development](docs/development.md).
+- Still open: a pinned lawfully redistributable sample, representative
+  10M and macOS/APFS tests, true cold-disk and whole-filesystem limits,
+  restartable in-progress segments, cross-shard format optimization and
+  the final human download gate.
+
 ## Baseline and hypotheses
 
 - README/GUIDE report 11,861,671 starter records, 1.71 GiB installed (~155 bytes/record), 4.5 GB input and ~11 GiB free during construction. This is a reported upstream result, not a newly reproduced measurement.

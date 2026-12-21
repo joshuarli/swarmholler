@@ -1,21 +1,23 @@
 """Resolve deterministic source IDs and native paths against a pinned inventory."""
 
 import re
+from collections.abc import Iterable, Iterator, Mapping
 from functools import lru_cache
 from pathlib import Path
 
 import archive_map
+from catalog_types import object_fields, text_field
 
 ROOT = Path(__file__).resolve().parent
 INVENTORY = ROOT / "aa-index/torrents.json"
 
 
 @lru_cache(maxsize=1)
-def _inventory(path, mtime):
+def _inventory(path: Path, mtime: int) -> dict[archive_map.ReleaseKey, archive_map.ReleaseRef | None]:
     return archive_map.inventory(path)
 
 
-def inventory():
+def inventory() -> dict[archive_map.ReleaseKey, archive_map.ReleaseRef | None]:
     return (
         _inventory(INVENTORY, INVENTORY.stat().st_mtime_ns)
         if INVENTORY.is_file()
@@ -23,15 +25,15 @@ def inventory():
     )
 
 
-def ref(name):
-    entry = inventory().get(name)
+def ref(name: archive_map.ReleaseKey | None) -> dict[str, str] | None:
+    entry = inventory().get(name) if name is not None else None
     if entry is None:
         return None
     btih, name, group, url = entry
     return dict(btih=btih, name=name, url=url, group_name=group)
 
 
-def libgen_release(hit):
+def libgen_release(hit: Mapping[str, object]) -> dict[str, object] | None:
     match = re.fullmatch(r"libgenrs:(fiction|nonfiction):(\d+)", str(hit["source_id"]))
     if not match:
         return None
@@ -44,10 +46,15 @@ def libgen_release(hit):
     return dict(hit, **release, match_hash=True)
 
 
-def native_releases(hit):
-    for i, record in enumerate(hit.get("torrent_paths", [])):
-        path = record.get("torrent_path")
-        name = Path(path).name if isinstance(path, str) else ""
+def native_releases(hit: Mapping[str, object]) -> Iterator[dict[str, object]]:
+    records = hit.get("torrent_paths", [])
+    if not isinstance(records, Iterable):
+        raise TypeError("Native torrent paths must be iterable")
+    for i, raw in enumerate(records):
+        record = object_fields(raw)
+        raw_path = record.get("torrent_path")
+        path = raw_path if isinstance(raw_path, str) else None
+        name = Path(path).name if path is not None else ""
         release = ref(path) or ref(name)
         if not release or record.get("file_level2"):
             continue
@@ -61,20 +68,21 @@ def native_releases(hit):
             yield dict(hit, **release, source_id=source_id, match_hash=True)
 
 
-def cached_manifest(hit, peers=False):
+def cached_manifest(hit: Mapping[str, object], peers: bool = False) -> Path:
     from gather_manifests import CACHE, fetch
     from manifests import retrieve
 
-    name = hit["name"]
+    name = text_field(hit, "name")
     path = INVENTORY.parent / Path(name).name
     if path.is_file():
         return path
-    target = CACHE / (hit["btih"] + ".torrent")
+    btih = text_field(hit, "btih")
+    target = CACHE / (btih + ".torrent")
     if target.is_file():
         return target
-    release = ref(hit["btih"] + ".torrent")
-    if not peers and release and release["btih"] == hit["btih"]:
+    release = ref(btih + ".torrent")
+    if not peers and release and release["btih"] == btih:
         CACHE.mkdir(exist_ok=True)
         fetch(release, target, "20261210000000")
         return target
-    return retrieve(hit["btih"], CACHE, name, peers)
+    return retrieve(btih, CACHE, name, peers)

@@ -4,15 +4,16 @@ import json
 import tarfile
 import tempfile
 import unittest
+from importlib import import_module
 from pathlib import Path
 from unittest.mock import patch
 
 import archive_map
 import import_bundle as bundle
-from test_archive_map import bencode
+from test_archive_map import BencodeValue, bencode
 
 try:
-    import libtorrent
+    libtorrent = import_module("libtorrent")
 except ImportError:
     libtorrent = None
 
@@ -30,7 +31,7 @@ class ImportBundle(unittest.TestCase):
             self.enterContext(patch.object(archive_map, "DB", root / "db"))
             self.enterContext(patch.object(bundle, "RESERVE", 0))
             digest = "0123456789abcdef" * 2
-            info = {
+            info: dict[bytes, BencodeValue] = {
                 b"name": digest.encode() + b".pdf",
                 b"length": 3,
                 b"piece length": 16384,
