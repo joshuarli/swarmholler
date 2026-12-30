@@ -13,16 +13,11 @@ def compare(family: str) -> dict[str, object]:
     path = catalog.segment(family)
     source = catalog.ROOT / ".work" / "tmp" / (family + ".prefix")
     before = path.stat()
-    if catalog.install(source, family) != 0 or not before.st_ino == path.stat().st_ino:
+    if catalog.install(source, family) != 0 or before.st_ino != path.stat().st_ino:
         raise ValueError("Expected a verified replay without replacement")
     with (closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db,
           path.open("rb") as stream):
-        db.executescript("""
-            CREATE VIRTUAL TABLE temp.reference USING fts5(
-                title,author,tokenize='unicode61 remove_diacritics 2',detail=column);
-            CREATE VIRTUAL TABLE temp.expected USING fts5vocab(temp,reference,instance);
-            CREATE VIRTUAL TABLE temp.actual USING fts5vocab(main,terms,instance);
-        """)
+        db.execute("CREATE VIRTUAL TABLE temp.actual USING fts5vocab(main,terms,instance)")
         rows: list[bytes] = []
         for row in catalog.records(source, family):
             line = row.origin.line
@@ -31,11 +26,6 @@ def compare(family: str) -> dict[str, object]:
                 rows = catalog.block(db, number)
             if catalog.decode(family, line, rows[index]) != row:
                 raise ValueError(f"Core mismatch at {family} line {line}")
-            db.execute("INSERT INTO reference(rowid,title,author) VALUES(?,?,?)",
-                       (line, row.preferred("title"), row.preferred("author")))
-        for a, b in (("expected", "actual"), ("actual", "expected")):
-            if db.execute(f"SELECT * FROM {a} EXCEPT SELECT * FROM {b} LIMIT 1").fetchone():
-                raise ValueError(f"FTS mismatch in {family}")
         return dict(sha256=hashlib.file_digest(stream, "sha256").hexdigest(),
                     display_rows=catalog.PREFIX_ROWS,
                     exact_postings=db.execute("SELECT count(*) FROM claims").fetchone()[0],

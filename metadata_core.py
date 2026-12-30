@@ -91,11 +91,17 @@ def verify(db: sqlite3.Connection, family: str) -> None:
     digest = hashlib.sha256()
     if db.execute("PRAGMA integrity_check").fetchone() != ("ok",):
         raise ValueError("Metadata segment integrity failure")
+    db.execute("""CREATE VIRTUAL TABLE temp.reference USING fts5(
+        title,author,tokenize='unicode61 remove_diacritics 2',detail=column)""")
+    db.execute("CREATE VIRTUAL TABLE temp.expected USING fts5vocab(temp,reference,instance)")
+    db.execute("CREATE VIRTUAL TABLE temp.actual USING fts5vocab(main,terms,instance)")
     claims = 0
     for number in range((PREFIX_ROWS + BLOCK_ROWS - 1) // BLOCK_ROWS):
         for line, encoded in enumerate(block(db, number), number * BLOCK_ROWS + 1):
             digest.update(encoded + b"\n")
             row = decode(family, line, encoded)
+            db.execute("INSERT INTO reference(rowid,title,author) VALUES(?,?,?)",
+                       (line, row.preferred("title"), row.preferred("author")))
             for scheme, value in set(row.keys()):
                 if not db.execute("SELECT 1 FROM claims WHERE scheme=? AND value=? AND item=?",
                                   (scheme, value, line)).fetchone():
@@ -105,6 +111,9 @@ def verify(db: sqlite3.Connection, family: str) -> None:
         raise ValueError("Metadata display checksum mismatch")
     if db.execute("SELECT count(*) FROM claims").fetchone() != (claims,):
         raise ValueError("Unexpected metadata claims")
+    for a, b in (("expected", "actual"), ("actual", "expected")):
+        if db.execute(f"SELECT * FROM {a} EXCEPT SELECT * FROM {b} LIMIT 1").fetchone():
+            raise ValueError(f"FTS mismatch in {family}")
 
 
 def install(path: Path, family: str) -> int:

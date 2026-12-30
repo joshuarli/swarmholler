@@ -106,3 +106,16 @@ class Slice(unittest.TestCase):
                 catalog.install(path, family)
         self.assertEqual(set(self.root.iterdir()), set(self.files.values()))
         self.assertEqual(catalog.install(path, family), 35)
+
+    def test_replay_refuses_missing_text_postings(self):
+        family = catalog.FAMILIES[0]
+        path = self.files[family]
+        catalog.install(path, family)
+        db = sqlite3.connect(catalog.segment(family))
+        try:
+            db.execute("INSERT INTO terms(terms) VALUES('delete-all')")
+            db.commit()
+        finally:
+            db.close()
+        with self.assertRaisesRegex(ValueError, "FTS mismatch"):
+            catalog.install(path, family)
