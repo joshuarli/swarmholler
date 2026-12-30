@@ -1,6 +1,5 @@
 """Small live summary of the local catalogs. No network requests."""
 
-import hashlib
 import json
 import re
 import sqlite3
@@ -12,12 +11,13 @@ from typing import TypedDict
 
 import aa_dois
 import federation
+import metadata
+import metadata_core
 import mirror_manifests
 import native_aa
 import scimag
 
 ROOT = Path(__file__).resolve().parent
-SOURCE_SHA256 = "d492c4c6ad0efa7a81bf60b1f4fbb1c78b4e93263d64cb02cbd430b1e358e78f"
 
 
 class Coverage(TypedDict):
@@ -32,10 +32,7 @@ class Coverage(TypedDict):
 
 def metadata_coverage(rows: Iterable[tuple[str, str, int]]) -> Coverage:
     """Match native shard declarations against the snapshot without scanning items."""
-    raw = Path(__file__).with_name("metadata_source.json").read_bytes()
-    if hashlib.sha256(raw).hexdigest() != SOURCE_SHA256:
-        raise ValueError("Metadata manifest does not match the pinned snapshot")
-    source = json.loads(raw)
+    source = metadata.snapshot()
     installed: dict[str, list[tuple[str, int]]] = defaultdict(list)
     for name, digest, count in rows:
         installed[name].append((digest, count))
@@ -96,7 +93,7 @@ def progress() -> list[tuple[str, str, int]]:
 def report() -> dict[str, object]:
     data = {}
     for k in federation.installed():
-        if k == "native":
+        if k in ("native", "metadata"):
             continue
         with closing(
             sqlite3.connect(federation.DATABASES[k].as_uri() + "?mode=ro", uri=True)
@@ -110,12 +107,15 @@ def report() -> dict[str, object]:
     shards = {name: count for name, _, count in declarations}
     if shards:
         data["native"] = sum(shards.values())
+    if families := metadata_core.installed():
+        data["metadata"] = len(families) * metadata.PREFIX_ROWS
     return dict(
         catalogs=data,
         manifests=mirror_manifests.status(),
         progress=[row for row in progress() if row[0] not in shards],
         shards=shards,
         metadata_coverage=metadata_coverage(declarations),
+        metadata_slice=metadata_core.budget(),
         scimag=scimag.status()["count"],
         scihub=aa_dois.status().get("indexed", 0),
     )

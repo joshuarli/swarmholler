@@ -10,6 +10,10 @@ Make the largest practical local catalog fit on a laptop with very limited free 
 
 ## Execution checkpoint
 
+- The [installed metadata slice](benchmarks/metadata-slice.json) exercises
+  publication, replay, offline search and disk admission on three 10k prefixes.
+  The remaining crawl exceeds available space.
+
 - The [metadata qualification](benchmarks/metadata.md) adds paired raw and
   Parquet measurements for the three collections. The [sample](benchmarks/metadata-sample.json)
   fails the size gate. [Installed coverage](benchmarks/metadata-installed.json)

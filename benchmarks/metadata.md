@@ -2,6 +2,16 @@
 
 ## Decision
 
+The [installed slice](metadata-slice.json) uses the measured 32-row zlib
+blocks in SQLite alongside exact keys and FTS5. Three 10k prefixes occupy
+20.55 MiB logical and 21.875 MiB allocated. The 642.1 GiB remaining projection
+uses the larger of allocated and logical bytes per family, rounded up after
+scaling to its remaining source lines. It supersedes the experimental
+component sum for admission. Recheck free space with the [slice commands](../GUIDE.md#offline-metadata-slice).
+Run `PYTHONPATH=. .venv/bin/python benchmarks/qualify_metadata.py` to
+recheck stored claims, compare raw display rows, compare both directions
+of the FTS term, row and column sets and exercise federated pagination.
+
 Keep the installed native catalog. Reject the 55-column projection as a sole
 core input. Reject promotion of the current display and postings combination.
 The storage gate fails even before allowing for receipts and old generations.

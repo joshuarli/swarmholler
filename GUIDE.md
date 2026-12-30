@@ -29,6 +29,51 @@ For online search alone, set SCRY_API_KEY or use ~/.scry-key. No local database 
 
 The February 8, 2026 Scry catalog includes file-backed records, journal articles, and library metadata from sources including Open Library and WorldCat. It preserves merged identifiers that can disagree. Check the edition, especially for ISBN matches. A file flag reflects the snapshot. Download actions require an independent local mapping, a local copy or an open PDF source. Scry searches return up to 100 rows per family.
 
+## Offline metadata slice
+
+The February 2026 slice covers the first 10,000 lines of shard zero in
+each of three collections. Each independently published segment adds
+10,000 records. A miss is inconclusive. The slice supplies bibliographic
+claims only. It never supplies a download location.
+
+Use the [pinned raw edition](https://huggingface.co/datasets/maurienne-ai/annas_archive_index_2026-02-08_raw/tree/b0c1c658522ef714c50dab83e27ccd2ea2df8df3).
+For each collection C, take the indicated **compressed** byte range of
+`data/C/C__0.json.gz` and save it as `C.prefix` in the input directory.
+Treat these as partial gzip streams. The builder authenticates each entire
+prefix against its own SHA-256 pin before reading the first 10,000 lines.
+
+| C | Inclusive range |
+|---|---|
+| aarecords | 0–67108863 |
+| aarecords_journals | 0–16777215 |
+| aarecords_metadata | 0–8388607 |
+
+```sh
+python3 metadata_core.py install --inputs .work/tmp
+./swarmholler --catalog metadata --json oclc:22366642
+./swarmholler --catalog metadata --title quantum
+python3 inventory.py
+python3 metadata_core.py check-space
+```
+
+Each build reserves 20 GiB free and caps its new SQLite file at 64 MiB.
+A failed build leaves earlier segments readable. Repeating install verifies
+completed segments without needing their inputs. Rebuilding after corruption
+requires moving the affected metadata_core.COLLECTION.db aside and rerunning
+install with its input. Keep the previous file until verification succeeds.
+
+The browser's Metadata slice and All local searches use the same offline
+index. Search by title, author, raw ID or a scheme such as isbn10: or doi:.
+Results preserve separate source lines. The JSON includes original variants,
+search candidates and identifier arrays. For example, a duplicate ISBN
+claim is retained in display but produces one posting per row.
+
+The check-space command exits 1 until all three families have measurements
+and available space covers the projection, reserve and one staging segment.
+Only streamed inputs are budgeted. Account separately for any retained
+downloads. Neither command starts a wider crawl. The legacy sync below
+uses a different profile and has its own admission checks.
+
 ## Import Anna’s Archive metadata
 
 Install aria2 for these steps. The tables and shard commands join a public BitTorrent swarm. Peers can see your IP address and the release infohash. The client can upload pieces during the transfer.

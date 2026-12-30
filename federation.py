@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Protocol, TypeGuard, TypeVar
 
 import aa_dois
+import metadata_core
 
 ROOT = Path(__file__).resolve().parent
 LOCAL = {
@@ -18,9 +19,11 @@ LOCAL = {
     "zlib3": "zlib3",
     "iacr": "papers",
     "arxiv": "arxiv_index",
+    "metadata": "metadata_core",
 }
 DATABASES = {
     k: ROOT / (("arxiv" if k == "arxiv" else v) + ".db") for k, v in LOCAL.items()
+    if k != "metadata"
 }
 
 
@@ -54,7 +57,10 @@ def _hits(raw: object) -> list[Hit]:
     return raw
 
 def installed() -> list[str]:
-    return [key for key, path in DATABASES.items() if path.is_file()]
+    catalogs = [key for key, path in DATABASES.items() if path.is_file()]
+    if metadata_core.installed():
+        catalogs.append("metadata")
+    return catalogs
 
 
 HitT = TypeVar("HitT", bound=Mapping[str, object])
@@ -66,7 +72,8 @@ def merge(groups: Iterable[Iterable[HitT]]) -> Iterator[HitT]:
         for hit in batch:
             if not hit:
                 continue
-            key = hit.get("md5") or hit.get("record_id") or hit["source_id"]
+            key = (hit["source_id"] if "source_line" in hit else
+                   hit.get("md5") or hit.get("record_id") or hit["source_id"])
             if key not in seen:
                 seen.add(key)
                 yield hit
@@ -100,6 +107,8 @@ def local(
 
         if doi := parse_doi(q):
             rows = run("native") if DATABASES["native"].is_file() else []
+            if "metadata" in installed():
+                rows.extend(run("metadata"))
             for r in scimag.lookup(doi):
                 if any(h.get("md5") == r["md5"] for h in rows):
                     continue

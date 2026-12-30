@@ -18,18 +18,14 @@ import tempfile
 import duckdb
 
 from display_blocks import BLOCK, read_block, write_block
-from metadata import Coordinate, Core, core, projected_claims
+from metadata import Coordinate, Core, PREFIX_ROWS as COUNT, PREFIX_SHA256, core, projected_claims
 from native_aa import MAX_RECORD_BYTES
 
 SAMPLES = {
-    "aarecords": ("6cffe1afad92a6b62dc667e8cab70d561b59090be5f5d89274992dd2845c0b12",
-                  "ac0b63aab70bd72b036bc6fdabc9a7a0ca2d2dd890507425ef06f5c36190a83f"),
-    "aarecords_journals": ("569587a2219b8ee6faa3ee958ad6b37cf13cee03d7b84d6d0ff9f261db1e9230",
-                           "c8096e3b004d3e3e38b449295bfd649a8cbcd931dff2967423890330617ab20d"),
-    "aarecords_metadata": ("06a109c6260f0067d6331f95a21f34e91bf70e9c7ea43478ab605a59799d8d5d",
-                           "11114a90f58791ba350473fe293801b9079dc3aa97043b6adc319f57bb190fb2"),
+    "aarecords": "ac0b63aab70bd72b036bc6fdabc9a7a0ca2d2dd890507425ef06f5c36190a83f",
+    "aarecords_journals": "c8096e3b004d3e3e38b449295bfd649a8cbcd931dff2967423890330617ab20d",
+    "aarecords_metadata": "11114a90f58791ba350473fe293801b9079dc3aa97043b6adc319f57bb190fb2",
 }
-COUNT = 10_000
 LIMIT = 64 << 20
 PREFIX = struct.Struct("<III")
 PART_ROWS = {"aarecords": 1245184, "aarecords_journals": 3473408, "aarecords_metadata": 9732096}
@@ -126,7 +122,7 @@ def claim_bytes(db: sqlite3.Connection) -> dict[str, int]:
 
 def measure(root: Path, family: str) -> dict[str, object]:
     prefix, parquet = root / (family + ".prefix"), root / (family + ".parquet")
-    raw_digest, parquet_digest = SAMPLES[family]
+    raw_digest, parquet_digest = PREFIX_SHA256[family], SAMPLES[family]
     check(prefix, raw_digest)
     check(parquet, parquet_digest)
     missing: Counter[str] = Counter()

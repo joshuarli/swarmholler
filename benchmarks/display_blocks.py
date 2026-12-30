@@ -4,6 +4,8 @@ import struct
 import zlib
 from typing import BinaryIO
 
+from metadata import unpack_display
+
 BLOCK = struct.Struct("<QI")
 
 
@@ -29,8 +31,4 @@ def read_block(offsets: BinaryIO, data: BinaryIO, block: int, limit: int) -> byt
     packed = data.read(size)
     if len(packed) != size:
         raise ValueError("Truncated display data")
-    decoder = zlib.decompressobj()
-    raw = decoder.decompress(packed, limit + 1)
-    if len(raw) > limit or not decoder.eof or decoder.unused_data:
-        raise ValueError("Invalid display data")
-    return raw
+    return unpack_display(packed, limit)

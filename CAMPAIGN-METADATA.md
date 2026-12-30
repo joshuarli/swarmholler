@@ -1,24 +1,32 @@
 # Campaign: Metadata Completeness and Succinct Catalog
 
-Status: bounded qualification failed the storage gate on December 30, 2026.
-The owner cleared local processing, transfer and compute. No rollout or
-redistribution. [Density](CAMPAIGN.md) shares the same storage work.
+Status: 30,000 core rows installed and qualified on December 30, 2026.
+The owner cleared local processing, transfer and compute. Further crawling
+is held on projected space. [Density](CAMPAIGN.md) shares the storage work.
 Scope remains bibliographic metadata only, excluding payload acquisition,
 access-control bypass and retrieval or transport changes.
 
 ## Execution checkpoint
 
+- [Vertical slice](benchmarks/metadata-slice.json) and [usage](GUIDE.md#offline-metadata-slice)
+  cover three independently sealed prefixes in the primary checkout. Replaying
+  install verified every exact posting and preserved all three files. Fresh
+  raw comparison matched every display row and all title and author postings.
+  The measured SQLite layout projects another 642.1 GiB with 290.1 GiB free.
+  Run `python3 metadata_core.py check-space` before extending the crawl.
+  A passing space check alone does not qualify a larger layout.
+
 - [Source pins](metadata_source.json) reconcile all 36 original shards and
   334 projected parts. [Installed coverage](benchmarks/metadata-installed.json)
-  verifies the legacy books install only. Zero core partitions are certified.
+  verifies the separate legacy books install. No full core shard is certified.
 - [Field matrix, measurements and reproduction](benchmarks/metadata.md)
   and [paired sample](benchmarks/metadata-sample.json) cover all three families.
   Projection loses identifier claims. The lowest measured component sums
   project to 371 GiB on a host with 238 GiB free. Keep the legacy catalog.
 - M0–M1 remain open for full raw checksums, production row accounting and
   stratified samples. M2–M3 need a smaller search layout and differential,
-  durability and cross-platform qualification. M4 requires a passing build
-  before integration. No additional approval is needed to continue local work.
+  durability and cross-platform qualification. M4 integration is limited
+  to the three prefixes. No additional approval is needed for local work.
 
 ## North star
 

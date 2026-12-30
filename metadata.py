@@ -1,11 +1,23 @@
 """Bibliographic fields and exact claims for the February 2026 snapshot."""
 
+import hashlib
+import json
+import zlib
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from pathlib import Path
+from typing import TypedDict, cast
 
 from catalog_types import object_fields, text_field
 
 FAMILIES = ("aarecords", "aarecords_journals", "aarecords_metadata")
+SOURCE_SHA256 = "d492c4c6ad0efa7a81bf60b1f4fbb1c78b4e93263d64cb02cbd430b1e358e78f"
+PREFIX_ROWS = 10_000
+PREFIX_SHA256 = {
+    "aarecords": "6cffe1afad92a6b62dc667e8cab70d561b59090be5f5d89274992dd2845c0b12",
+    "aarecords_journals": "569587a2219b8ee6faa3ee958ad6b37cf13cee03d7b84d6d0ff9f261db1e9230",
+    "aarecords_metadata": "06a109c6260f0067d6331f95a21f34e91bf70e9c7ea43478ab605a59799d8d5d",
+}
 FIELDS = ("title", "author", "publisher", "year", "edition_varia", "content_type")
 DISPLAY = {field + suffix for field in FIELDS for suffix in ("_best", "_additional")} | {
     "language_codes", "most_likely_language_codes", "language_codes_detected"}
@@ -15,6 +27,38 @@ TECHNICAL = {"aacid", "filepath", "server_path", "ipfs_cid", "crc32", "sha1", "s
 LIST_IDS = {"dois": "doi", "isbn13s": "isbn13", "isbn10s": "isbn10",
             "issns": "issn", "oclc_ids": "oclc", "pmids": "pmid", "lccns": "lccn",
             "openlibrary_ids": "ol", "md5s": "md5"}
+
+
+class Partition(TypedDict):
+    name: str
+    collection: str
+    rows: int
+    sha256: str
+
+
+class Snapshot(TypedDict):
+    snapshot: str
+    partitions: list[Partition]
+
+
+def snapshot() -> Snapshot:
+    raw = Path(__file__).with_name("metadata_source.json").read_bytes()
+    if hashlib.sha256(raw).hexdigest() != SOURCE_SHA256:
+        raise ValueError("Metadata manifest does not match the pinned snapshot")
+    return cast(Snapshot, json.loads(raw))
+
+
+def unpack_display(packed: bytes, limit: int) -> bytes:
+    if limit < 1:
+        raise ValueError("Invalid display byte limit")
+    decoder = zlib.decompressobj()
+    try:
+        raw = decoder.decompress(packed, limit + 1)
+    except zlib.error as exc:
+        raise ValueError("Damaged display block") from exc
+    if len(raw) > limit or not decoder.eof or decoder.unused_data:
+        raise ValueError("Invalid display data")
+    return raw
 
 
 @dataclass(frozen=True)

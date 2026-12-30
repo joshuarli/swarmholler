@@ -1,0 +1,84 @@
+{
+  "verified": {
+    "aarecords": {
+      "sha256": "d0772fa62648b62b0c39eb52973541a8de18bb3a244cec013df8ea18183f100d",
+      "display_rows": 10000,
+      "exact_postings": 102673,
+      "text_postings": 88818
+    },
+    "aarecords_journals": {
+      "sha256": "04da68440fb916d90bfa777de15a69f65faaf6afa8499cd9417bcb2fbf2cf01b",
+      "display_rows": 10000,
+      "exact_postings": 98702,
+      "text_postings": 155400
+    },
+    "aarecords_metadata": {
+      "sha256": "02008f808a8f715a99e89a84a1e09877dd10a7cdd16c1773497e2c74e9b704d5",
+      "display_rows": 10000,
+      "exact_postings": 33918,
+      "text_postings": 121690
+    }
+  },
+  "hits": {
+    "quantum": 20,
+    "oclc:22366642": 1,
+    "doi:10.1016/0040-4039(76)80119-0": 1
+  },
+  "budget": {
+    "snapshot": "2026-02-08",
+    "profile": "core-prefix-v1",
+    "families": {
+      "aarecords": {
+        "source_shard": 0,
+        "first_line": 1,
+        "last_line": 10000,
+        "prefix_sha256": "6cffe1afad92a6b62dc667e8cab70d561b59090be5f5d89274992dd2845c0b12",
+        "decoded": 10000,
+        "accepted": 10000,
+        "aliases": 0,
+        "quarantined": 0,
+        "rejected": 0,
+        "expected": 63632048,
+        "bytes": 8749056,
+        "allocated": 9502720,
+        "projected_remaining": 60458250798
+      },
+      "aarecords_journals": {
+        "source_shard": 0,
+        "first_line": 1,
+        "last_line": 10000,
+        "prefix_sha256": "569587a2219b8ee6faa3ee958ad6b37cf13cee03d7b84d6d0ff9f261db1e9230",
+        "decoded": 10000,
+        "accepted": 10000,
+        "aliases": 0,
+        "quarantined": 0,
+        "rejected": 0,
+        "expected": 95689475,
+        "bytes": 8863744,
+        "allocated": 9502720,
+        "projected_remaining": 90921526068
+      },
+      "aarecords_metadata": {
+        "source_shard": 0,
+        "first_line": 1,
+        "last_line": 10000,
+        "prefix_sha256": "06a109c6260f0067d6331f95a21f34e91bf70e9c7ea43478ab605a59799d8d5d",
+        "decoded": 10000,
+        "accepted": 10000,
+        "aliases": 0,
+        "quarantined": 0,
+        "rejected": 0,
+        "expected": 1368490969,
+        "bytes": 3932160,
+        "allocated": 3932160,
+        "projected_remaining": 538108612707
+      }
+    },
+    "coverage": "partial",
+    "free": 311463415808,
+    "reserve": 21474836480,
+    "staging": 67108864,
+    "projected_remaining": 689488389573,
+    "crawl_fits": false
+  }
+}

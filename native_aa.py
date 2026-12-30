@@ -437,9 +437,26 @@ def build_shard(path: Path, digest: str, max_db_bytes: int | None, min_free_byte
         raise ValueError("A free-space reserve requires a database-byte limit")
     if published_digest(path.name, digest):
         return 0
-    check_free_budget(max_db_bytes or 0, min_free_bytes)
     dest = DB if not DB.exists() else DB.with_name(DB.name + "." + path.name + ".db")
-    with tempfile.TemporaryDirectory(dir=DB.parent, prefix=f".{DB.name}.build-") as folder:
+
+    def build(db: sqlite3.Connection) -> int:
+        db.executescript(SCHEMA)
+        count = ingest(db)
+        db.execute("INSERT INTO terms(terms,rank) VALUES('integrity-check',1)")
+        return count
+
+    return publish_database(dest, max_db_bytes, min_free_bytes, build)
+
+
+def publish_database(dest: Path, max_db_bytes: int | None, min_free_bytes: int,
+                     build: Callable[[sqlite3.Connection], int]) -> int:
+    """Build and verify privately on the destination volume, then link without replacement."""
+    def check_space(required: int) -> None:
+        if required and shutil.disk_usage(dest.parent).free < required:
+            raise OSError("Insufficient free space for database limit and free reserve")
+
+    check_space((max_db_bytes or 0) + min_free_bytes)
+    with tempfile.TemporaryDirectory(dir=dest.parent, prefix=f".{dest.name}.build-") as folder:
         target = Path(folder) / "build.db"
         with closing(sqlite3.connect(target)) as db:
             db.executescript("PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; PRAGMA cache_size=-393216;")
@@ -452,9 +469,7 @@ def build_shard(path: Path, digest: str, max_db_bytes: int | None, min_free_byte
                 if effective > pages:
                     raise ValueError("SQLite could not enforce database-byte limit")
             try:
-                db.executescript(SCHEMA)
-                count = ingest(db)
-                db.execute("INSERT INTO terms(terms,rank) VALUES('integrity-check',1)")
+                count = build(db)
                 db.commit()
             except sqlite3.Error as exc:
                 if max_db_bytes is not None and exc.sqlite_errorcode == sqlite3.SQLITE_FULL:
@@ -462,23 +477,18 @@ def build_shard(path: Path, digest: str, max_db_bytes: int | None, min_free_byte
                 raise
         if max_db_bytes is not None and target.stat().st_size > max_db_bytes:
             raise OSError("SQLite output exceeded its database-byte limit")
-        check_free_budget(0, min_free_bytes)
+        check_space(min_free_bytes)
         with target.open("rb") as output:
             os.fsync(output.fileno())
         # The staging directory shares the destination filesystem. A hard link
         # publishes without a second database copy or replacing a prior shard.
         os.link(target, dest)
-        dir_fd = os.open(DB.parent, os.O_RDONLY | os.O_DIRECTORY)
+        dir_fd = os.open(dest.parent, os.O_RDONLY | os.O_DIRECTORY)
         try:
             os.fsync(dir_fd)
         finally:
             os.close(dir_fd)
     return count
-
-
-def check_free_budget(database_bytes: int, reserve_bytes: int) -> None:
-    if (database_bytes or reserve_bytes) and shutil.disk_usage(DB.parent).free < database_bytes + reserve_bytes:
-        raise OSError("Insufficient free space for database limit and free reserve")
 
 
 def published_digest(name: str, digest: str) -> bool:
