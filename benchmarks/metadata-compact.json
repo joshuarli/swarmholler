@@ -1,0 +1,827 @@
+[
+  {
+    "families": [
+      {
+        "family": "aarecords",
+        "source_sha256": "d0772fa62648b62b0c39eb52973541a8de18bb3a244cec013df8ea18183f100d",
+        "source_bytes": 8749056,
+        "source_pages": {
+          "blocks": 3207168,
+          "claims": 4845568,
+          "receipt": 4096,
+          "sqlite_schema": 4096,
+          "terms_config": 4096,
+          "terms_data": 679936,
+          "terms_idx": 4096
+        },
+        "sha256": "7116adfc9deeca8da51066f272d8e524aabbc6461f3748be9f6d9f73cfa160ec",
+        "file_bytes": 3458048,
+        "allocated_bytes": 3461120,
+        "pages": {
+          "chunks": 1529856,
+          "display": 1859584,
+          "header": 67584,
+          "sqlite_schema": 1024
+        },
+        "verified": {
+          "display": 10000,
+          "text": 88818,
+          "exact": 102673
+        },
+        "component_bytes": {
+          "display_shared": 1854221,
+          "display_plain": 2238169,
+          "text": 364005,
+          "exact": 812148
+        },
+        "projected_remaining": 22020354278
+      },
+      {
+        "family": "aarecords_journals",
+        "source_sha256": "04da68440fb916d90bfa777de15a69f65faaf6afa8499cd9417bcb2fbf2cf01b",
+        "source_bytes": 8863744,
+        "source_pages": {
+          "blocks": 3428352,
+          "claims": 4300800,
+          "receipt": 4096,
+          "sqlite_schema": 4096,
+          "terms_config": 4096,
+          "terms_data": 987136,
+          "terms_idx": 12288
+        },
+        "sha256": "c50a6b7536591bae9d3e8c2446d0d836c3a0ef66e2141727926c45872d446117",
+        "file_bytes": 3601408,
+        "allocated_bytes": 3604480,
+        "pages": {
+          "chunks": 1560576,
+          "display": 1972224,
+          "header": 67584,
+          "sqlite_schema": 1024
+        },
+        "verified": {
+          "display": 10000,
+          "text": 155400,
+          "exact": 98702
+        },
+        "component_bytes": {
+          "display_shared": 1968383,
+          "display_plain": 2334634,
+          "text": 496990,
+          "exact": 693905
+        },
+        "projected_remaining": 34487475405
+      },
+      {
+        "family": "aarecords_metadata",
+        "source_sha256": "02008f808a8f715a99e89a84a1e09877dd10a7cdd16c1773497e2c74e9b704d5",
+        "source_bytes": 3932160,
+        "source_pages": {
+          "blocks": 1699840,
+          "claims": 1142784,
+          "receipt": 4096,
+          "sqlite_schema": 4096,
+          "terms_config": 4096,
+          "terms_data": 765952,
+          "terms_idx": 4096
+        },
+        "sha256": "43ccfada0aa1e25b2be4b878ea9240d1cd1545b133dd12137f1861ad6ba9be5e",
+        "file_bytes": 1611776,
+        "allocated_bytes": 1613824,
+        "pages": {
+          "chunks": 676864,
+          "display": 866304,
+          "header": 67584,
+          "sqlite_schema": 1024
+        },
+        "verified": {
+          "display": 10000,
+          "text": 121690,
+          "exact": 33918
+        },
+        "component_bytes": {
+          "display_shared": 874167,
+          "display_plain": 1053479,
+          "text": 406665,
+          "exact": 65627
+        },
+        "projected_remaining": 220848743132
+      }
+    ],
+    "search": {
+      "queries": [
+        [
+          "quantum",
+          "",
+          "",
+          0
+        ],
+        [
+          "quantum",
+          "",
+          "",
+          15
+        ],
+        [
+          "the",
+          "",
+          "",
+          200
+        ],
+        [
+          "a*",
+          "",
+          "",
+          0
+        ],
+        [
+          "do*",
+          "",
+          "",
+          40
+        ],
+        [
+          "science history",
+          "",
+          "",
+          0
+        ],
+        [
+          "",
+          "quant*",
+          "",
+          0
+        ],
+        [
+          "",
+          "",
+          "smith",
+          0
+        ],
+        [
+          "",
+          "the",
+          "smith",
+          0
+        ],
+        [
+          "caf\u00e9",
+          "",
+          "",
+          0
+        ],
+        [
+          "cafe",
+          "",
+          "",
+          0
+        ],
+        [
+          "\u96ea",
+          "",
+          "",
+          0
+        ],
+        [
+          "oclc:22366642",
+          "",
+          "",
+          0
+        ],
+        [
+          "aarecord_id:oclc:22366642",
+          "",
+          "",
+          0
+        ],
+        [
+          "doi:10.1016/0040-4039(76)80119-0",
+          "",
+          "",
+          0
+        ],
+        [
+          "10.1016/0040-4039(76)80119-0",
+          "nonexistent",
+          "",
+          0
+        ],
+        [
+          "absentneedlexyz",
+          "",
+          "",
+          0
+        ],
+        [
+          "",
+          "",
+          "",
+          0
+        ]
+      ],
+      "hits": [
+        20,
+        18,
+        20,
+        20,
+        20,
+        4,
+        20,
+        20,
+        20,
+        1,
+        1,
+        0,
+        1,
+        1,
+        1,
+        0,
+        0,
+        0
+      ],
+      "batch_cpu_ns": {
+        "reference": [
+          25496000,
+          23280000,
+          23911000,
+          24576000,
+          23644000,
+          22871000
+        ],
+        "compact": [
+          27199000,
+          27052000,
+          30672000,
+          28586000,
+          26204000,
+          26844000
+        ]
+      },
+      "median_cpu_ratio": 1.162597404558634,
+      "ratio_range": [
+        1.066794791339818,
+        1.2827568901342479
+      ]
+    },
+    "rows_per_display": 32,
+    "keys_per_chunk": 128,
+    "max_dictionary_bytes": 65536,
+    "zstd": "1.5.7",
+    "python": "3.15.1",
+    "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+    "sqlite": "3.53.1",
+    "free_bytes": 316354813952,
+    "reserve": 21474836480,
+    "stage_and_vacuum": 134217728,
+    "peak_rss_bytes": 129859584
+  },
+  {
+    "families": [
+      {
+        "family": "aarecords",
+        "source_sha256": "d0772fa62648b62b0c39eb52973541a8de18bb3a244cec013df8ea18183f100d",
+        "source_bytes": 8749056,
+        "source_pages": {
+          "blocks": 3207168,
+          "claims": 4845568,
+          "receipt": 4096,
+          "sqlite_schema": 4096,
+          "terms_config": 4096,
+          "terms_data": 679936,
+          "terms_idx": 4096
+        },
+        "sha256": "f99181cf9fe70d277aef49e571b8ddb16ec168177f9bf8f62633c1769bdbd1cb",
+        "file_bytes": 3226624,
+        "allocated_bytes": 3227648,
+        "pages": {
+          "chunks": 1360896,
+          "display": 1797120,
+          "header": 67584,
+          "sqlite_schema": 1024
+        },
+        "verified": {
+          "display": 10000,
+          "text": 88818,
+          "exact": 102673
+        },
+        "component_bytes": {
+          "display_shared": 1822715,
+          "display_plain": 2103362,
+          "text": 349683,
+          "exact": 779009
+        },
+        "projected_remaining": 20534957599
+      },
+      {
+        "family": "aarecords_journals",
+        "source_sha256": "04da68440fb916d90bfa777de15a69f65faaf6afa8499cd9417bcb2fbf2cf01b",
+        "source_bytes": 8863744,
+        "source_pages": {
+          "blocks": 3428352,
+          "claims": 4300800,
+          "receipt": 4096,
+          "sqlite_schema": 4096,
+          "terms_config": 4096,
+          "terms_data": 987136,
+          "terms_idx": 12288
+        },
+        "sha256": "a638e05fd95daab72f298214d5269e4e42d8a515655bb2e6e2ff46a155af7c81",
+        "file_bytes": 3333120,
+        "allocated_bytes": 3334144,
+        "pages": {
+          "chunks": 1350656,
+          "display": 1913856,
+          "header": 67584,
+          "sqlite_schema": 1024
+        },
+        "verified": {
+          "display": 10000,
+          "text": 155400,
+          "exact": 98702
+        },
+        "component_bytes": {
+          "display_shared": 1934510,
+          "display_plain": 2204116,
+          "text": 481264,
+          "exact": 668774
+        },
+        "projected_remaining": 31900914750
+      },
+      {
+        "family": "aarecords_metadata",
+        "source_sha256": "02008f808a8f715a99e89a84a1e09877dd10a7cdd16c1773497e2c74e9b704d5",
+        "source_bytes": 3932160,
+        "source_pages": {
+          "blocks": 1699840,
+          "claims": 1142784,
+          "receipt": 4096,
+          "sqlite_schema": 4096,
+          "terms_config": 4096,
+          "terms_data": 765952,
+          "terms_idx": 4096
+        },
+        "sha256": "a440d7bb84c6f69c60b75f6ff7ac9fe21ddd351b682ee61396e51c437e4c64f6",
+        "file_bytes": 1440768,
+        "allocated_bytes": 1441792,
+        "pages": {
+          "chunks": 546816,
+          "display": 825344,
+          "header": 67584,
+          "sqlite_schema": 1024
+        },
+        "verified": {
+          "display": 10000,
+          "text": 121690,
+          "exact": 33918
+        },
+        "component_bytes": {
+          "display_shared": 855526,
+          "display_plain": 986007,
+          "text": 392140,
+          "exact": 61066
+        },
+        "projected_remaining": 197306491326
+      }
+    ],
+    "search": {
+      "queries": [
+        [
+          "quantum",
+          "",
+          "",
+          0
+        ],
+        [
+          "quantum",
+          "",
+          "",
+          15
+        ],
+        [
+          "the",
+          "",
+          "",
+          200
+        ],
+        [
+          "a*",
+          "",
+          "",
+          0
+        ],
+        [
+          "do*",
+          "",
+          "",
+          40
+        ],
+        [
+          "science history",
+          "",
+          "",
+          0
+        ],
+        [
+          "",
+          "quant*",
+          "",
+          0
+        ],
+        [
+          "",
+          "",
+          "smith",
+          0
+        ],
+        [
+          "",
+          "the",
+          "smith",
+          0
+        ],
+        [
+          "caf\u00e9",
+          "",
+          "",
+          0
+        ],
+        [
+          "cafe",
+          "",
+          "",
+          0
+        ],
+        [
+          "\u96ea",
+          "",
+          "",
+          0
+        ],
+        [
+          "oclc:22366642",
+          "",
+          "",
+          0
+        ],
+        [
+          "aarecord_id:oclc:22366642",
+          "",
+          "",
+          0
+        ],
+        [
+          "doi:10.1016/0040-4039(76)80119-0",
+          "",
+          "",
+          0
+        ],
+        [
+          "10.1016/0040-4039(76)80119-0",
+          "nonexistent",
+          "",
+          0
+        ],
+        [
+          "absentneedlexyz",
+          "",
+          "",
+          0
+        ],
+        [
+          "",
+          "",
+          "",
+          0
+        ]
+      ],
+      "hits": [
+        20,
+        18,
+        20,
+        20,
+        20,
+        4,
+        20,
+        20,
+        20,
+        1,
+        1,
+        0,
+        1,
+        1,
+        1,
+        0,
+        0,
+        0
+      ],
+      "batch_cpu_ns": {
+        "reference": [
+          25096000,
+          25373000,
+          24286000,
+          22796000,
+          21670000,
+          22671000
+        ],
+        "compact": [
+          32431000,
+          34071000,
+          33263000,
+          32881000,
+          31136000,
+          31027000
+        ]
+      },
+      "median_cpu_ratio": 1.3691067117264288,
+      "ratio_range": [
+        1.292277653809372,
+        1.4424021758203194
+      ]
+    },
+    "rows_per_display": 64,
+    "keys_per_chunk": 256,
+    "max_dictionary_bytes": 65536,
+    "zstd": "1.5.7",
+    "python": "3.15.1",
+    "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+    "sqlite": "3.53.1",
+    "free_bytes": 316130914304,
+    "reserve": 21474836480,
+    "stage_and_vacuum": 134217728,
+    "peak_rss_bytes": 132956160
+  },
+  {
+    "families": [
+      {
+        "family": "aarecords",
+        "source_sha256": "d0772fa62648b62b0c39eb52973541a8de18bb3a244cec013df8ea18183f100d",
+        "source_bytes": 8749056,
+        "source_pages": {
+          "blocks": 3207168,
+          "claims": 4845568,
+          "receipt": 4096,
+          "sqlite_schema": 4096,
+          "terms_config": 4096,
+          "terms_data": 679936,
+          "terms_idx": 4096
+        },
+        "sha256": "4f8ac57317b94ca509b9093fdf93fc50f3680daf8acb5f549e5a1b427125a378",
+        "file_bytes": 3025920,
+        "allocated_bytes": 3026944,
+        "pages": {
+          "chunks": 1206272,
+          "display": 1751040,
+          "header": 67584,
+          "sqlite_schema": 1024
+        },
+        "verified": {
+          "display": 10000,
+          "text": 88818,
+          "exact": 102673
+        },
+        "component_bytes": {
+          "display_shared": 1794874,
+          "display_plain": 1990262,
+          "text": 340150,
+          "exact": 764629
+        },
+        "projected_remaining": 19258037647
+      },
+      {
+        "family": "aarecords_journals",
+        "source_sha256": "04da68440fb916d90bfa777de15a69f65faaf6afa8499cd9417bcb2fbf2cf01b",
+        "source_bytes": 8863744,
+        "source_pages": {
+          "blocks": 3428352,
+          "claims": 4300800,
+          "receipt": 4096,
+          "sqlite_schema": 4096,
+          "terms_config": 4096,
+          "terms_data": 987136,
+          "terms_idx": 12288
+        },
+        "sha256": "1ae721fad41c4bbe2d132abd2817f81859c7bd0381919ba60aee476befb89fea",
+        "file_bytes": 3151872,
+        "allocated_bytes": 3153920,
+        "pages": {
+          "chunks": 1218560,
+          "display": 1864704,
+          "header": 67584,
+          "sqlite_schema": 1024
+        },
+        "verified": {
+          "display": 10000,
+          "text": 155400,
+          "exact": 98702
+        },
+        "component_bytes": {
+          "display_shared": 1902987,
+          "display_plain": 2087920,
+          "text": 471217,
+          "exact": 657581
+        },
+        "projected_remaining": 30176540980
+      },
+      {
+        "family": "aarecords_metadata",
+        "source_sha256": "02008f808a8f715a99e89a84a1e09877dd10a7cdd16c1773497e2c74e9b704d5",
+        "source_bytes": 3932160,
+        "source_pages": {
+          "blocks": 1699840,
+          "claims": 1142784,
+          "receipt": 4096,
+          "sqlite_schema": 4096,
+          "terms_config": 4096,
+          "terms_data": 765952,
+          "terms_idx": 4096
+        },
+        "sha256": "7b3de556f24d67d84d8143e7667cf2a9c17ed01e8b4e492329c6a2002001f8e8",
+        "file_bytes": 1350656,
+        "allocated_bytes": 1351680,
+        "pages": {
+          "chunks": 489472,
+          "display": 792576,
+          "header": 67584,
+          "sqlite_schema": 1024
+        },
+        "verified": {
+          "display": 10000,
+          "text": 121690,
+          "exact": 33918
+        },
+        "component_bytes": {
+          "display_shared": 839484,
+          "display_plain": 930136,
+          "text": 383401,
+          "exact": 58807
+        },
+        "projected_remaining": 184974835618
+      }
+    ],
+    "search": {
+      "queries": [
+        [
+          "quantum",
+          "",
+          "",
+          0
+        ],
+        [
+          "quantum",
+          "",
+          "",
+          15
+        ],
+        [
+          "the",
+          "",
+          "",
+          200
+        ],
+        [
+          "a*",
+          "",
+          "",
+          0
+        ],
+        [
+          "do*",
+          "",
+          "",
+          40
+        ],
+        [
+          "science history",
+          "",
+          "",
+          0
+        ],
+        [
+          "",
+          "quant*",
+          "",
+          0
+        ],
+        [
+          "",
+          "",
+          "smith",
+          0
+        ],
+        [
+          "",
+          "the",
+          "smith",
+          0
+        ],
+        [
+          "caf\u00e9",
+          "",
+          "",
+          0
+        ],
+        [
+          "cafe",
+          "",
+          "",
+          0
+        ],
+        [
+          "\u96ea",
+          "",
+          "",
+          0
+        ],
+        [
+          "oclc:22366642",
+          "",
+          "",
+          0
+        ],
+        [
+          "aarecord_id:oclc:22366642",
+          "",
+          "",
+          0
+        ],
+        [
+          "doi:10.1016/0040-4039(76)80119-0",
+          "",
+          "",
+          0
+        ],
+        [
+          "10.1016/0040-4039(76)80119-0",
+          "nonexistent",
+          "",
+          0
+        ],
+        [
+          "absentneedlexyz",
+          "",
+          "",
+          0
+        ],
+        [
+          "",
+          "",
+          "",
+          0
+        ]
+      ],
+      "hits": [
+        20,
+        18,
+        20,
+        20,
+        20,
+        4,
+        20,
+        20,
+        20,
+        1,
+        1,
+        0,
+        1,
+        1,
+        1,
+        0,
+        0,
+        0
+      ],
+      "batch_cpu_ns": {
+        "reference": [
+          22327000,
+          22114000,
+          21609000,
+          22705000,
+          21769000,
+          22218000
+        ],
+        "compact": [
+          39690000,
+          38123000,
+          39779000,
+          40793000,
+          38538000,
+          39175000
+        ]
+      },
+      "median_cpu_ratio": 1.7739919401890636,
+      "ratio_range": [
+        1.7239305417382653,
+        1.840853348141978
+      ]
+    },
+    "rows_per_display": 128,
+    "keys_per_chunk": 512,
+    "max_dictionary_bytes": 65536,
+    "zstd": "1.5.7",
+    "python": "3.15.1",
+    "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+    "sqlite": "3.53.1",
+    "free_bytes": 316214902784,
+    "reserve": 21474836480,
+    "stage_and_vacuum": 134217728,
+    "peak_rss_bytes": 134070272
+  }
+]

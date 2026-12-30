@@ -10,6 +10,10 @@ Make the largest practical local catalog fit on a laptop with very limited free 
 
 ## Execution checkpoint
 
+- [Compact metadata results](benchmarks/metadata.md#searchable-compact-shadow)
+  show 8.28 MiB allocated across the same 30,000 rows with full posting
+  parity. The [layout sweep](benchmarks/metadata-compact.json) supports
+  keeping a separate research reader while the default stays on SQLite FTS5.
 - The [installed metadata slice](benchmarks/metadata-slice.json) exercises
   publication, replay, offline search and disk admission on three 10k prefixes.
   The remaining crawl exceeds available space.

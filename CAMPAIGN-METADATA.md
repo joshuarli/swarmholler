@@ -8,6 +8,13 @@ access-control bypass and retrieval or transport changes.
 
 ## Execution checkpoint
 
+- [Compact shadow](benchmarks/metadata.md#searchable-compact-shadow)
+  and [measurements](benchmarks/metadata-compact.json) cover the same three
+  prefixes. Shared dictionaries and gap-coded indexes retain all fields
+  and postings in 8.28 MiB allocated at 32 rows per display block. The
+  258.3 GiB remaining projection fits the sample host on paper. Source
+  order bias, conversion scratch at scale and query latency still preclude
+  substituting it for the active admission check.
 - [Vertical slice](benchmarks/metadata-slice.json) and [usage](GUIDE.md#offline-metadata-slice)
   cover three independently sealed prefixes in the primary checkout. Replaying
   install verified every exact posting and preserved all three files. Fresh
@@ -21,7 +28,7 @@ access-control bypass and retrieval or transport changes.
   verifies the separate legacy books install. No full core shard is certified.
 - [Field matrix, measurements and reproduction](benchmarks/metadata.md)
   and [paired sample](benchmarks/metadata-sample.json) cover all three families.
-  Projection loses identifier claims. The lowest measured component sums
+  Projection loses identifier claims. The earlier component sums
   project to 371 GiB on a host with 238 GiB free. Keep the legacy catalog.
 - M0–M1 remain open for full raw checksums, production row accounting and
   stratified samples. M2–M3 need a smaller search layout and differential,

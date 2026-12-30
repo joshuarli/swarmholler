@@ -178,20 +178,26 @@ def budget() -> dict[str, object]:
                 crawl_fits=complete and remaining + SEGMENT_LIMIT + RESERVE <= free)
 
 
-def matches(db: sqlite3.Connection, q: str, title: str, author: str, limit: int) -> Iterator[int]:
+def query_parts(q: str) -> tuple[str, tuple[str, str, str] | None]:
     term = q.strip()
     if doi := parse_doi(term):
         term = "doi:" + doi
     if re.fullmatch(r"[0-9a-fA-F]{32}", term):
         term = "md5:" + term.lower()
     scheme, sep, value = term.partition(":")
+    if sep and scheme and value:
+        return "", (term, "claim:" + scheme, value)
+    return term, None
+
+
+def matches(db: sqlite3.Connection, q: str, title: str, author: str, limit: int) -> Iterator[int]:
+    term, exact = query_parts(q)
     sql = ""
     params: list[str | int] = []
-    if sep and scheme and value:
+    if exact:
         sql = """SELECT item FROM claims WHERE scheme='id' AND value=?
                  UNION SELECT item FROM claims WHERE scheme=? AND value=?"""
-        params.extend((term, "claim:" + scheme, value))
-        term = ""
+        params.extend(exact)
     expression = match_expression(term, title, author)
     if expression:
         if sql:
@@ -226,15 +232,20 @@ def search(q: str = "", title: str = "", author: str = "", offset: int = 0,
                     rows = block(db, index)
                     number = index
                 row = decode(family, line, rows[local])
-                languages = row.display.get("most_likely_language_codes") or row.display.get("language_codes")
-                results.append(dict(source_id=f"core:2026-02-08:{family}:0:{line}",
-                                    record_id=row.record_id, collection=family, source_shard=0,
-                                    source_line=line, snapshot="2026-02-08", title=row.preferred("title"),
-                                    author=row.preferred("author"), year=row.preferred("year"),
-                                    edition=row.preferred("edition_varia"), publisher=row.preferred("publisher"),
-                                    content_type=row.preferred("content_type"), lang=",".join(strings(languages)),
-                                    display=row.display, search_fields=row.search, identifiers=row.identifiers))
+                results.append(hit(row))
     return results
+
+
+def hit(row: Core) -> dict[str, object]:
+    origin = row.origin
+    languages = row.display.get("most_likely_language_codes") or row.display.get("language_codes")
+    return dict(source_id=f"core:2026-02-08:{origin.collection}:{origin.shard}:{origin.line}",
+                record_id=row.record_id, collection=origin.collection, source_shard=origin.shard,
+                source_line=origin.line, snapshot="2026-02-08", title=row.preferred("title"),
+                author=row.preferred("author"), year=row.preferred("year"),
+                edition=row.preferred("edition_varia"), publisher=row.preferred("publisher"),
+                content_type=row.preferred("content_type"), lang=",".join(strings(languages)),
+                display=row.display, search_fields=row.search, identifiers=row.identifiers)
 
 
 def main() -> int:

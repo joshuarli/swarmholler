@@ -114,3 +114,65 @@ PYTHONPATH=. .venv/bin/python benchmarks/metadata_sample.py
 Repeat --require for each required family. Without it the verifier checks
 installed segments only. Inventory reports declarations without scanning item
 tables. A missing collection means that a negative search is inconclusive.
+
+## Searchable compact shadow
+
+[Three-layout receipt](metadata-compact.json) for the same 30,000 installed
+rows on macOS arm64/APFS. All sizes include SQLite pages, dictionaries and
+the segment header. The full crawl remains paused.
+
+| Display rows / keys per index block | Logical MiB | Allocated MiB | Remaining GiB projected | Query CPU ratio, median (range) |
+|---|---:|---:|---:|---:|
+| Reference | 20.55 | 21.88 | 642.1 | 1 |
+| 32 / 128 | 8.27 | 8.28 | 258.3 | 1.16 (1.07–1.28) |
+| 64 / 256 | 7.63 | 7.63 | 232.6 | 1.37 (1.29–1.44) |
+| 128 / 512 | 7.18 | 7.18 | 218.3 | 1.77 (1.72–1.84) |
+
+Keep 32 / 128 for offline experiments. It has the lowest observed CPU
+overhead and saves 62% of allocated bytes. Each larger layout saves space
+at a higher query cost. Busy host, six alternating pairs per layout.
+A pair covers the same 18 top-20 requests including misses, pagination,
+Unicode, field filters, prefixes and exact claims. The measurement includes
+opening databases, normalization, index lookup and rendering complete hit
+objects. All ordered results matched. The 32-row CPU effect is within the
+observed spread. The larger two show a regression. Absolute latency and
+cold reads remain unqualified. Profiling found decompression, SQLite calls
+and decoding broad posting lists dominate. Larger blocks decode more bytes
+per isolated result.
+
+The installer for this experiment reads verified SQLite prefixes. Each
+family gets a 64 KiB Zstandard dictionary trained on every third factored
+row in that family. With 32-row blocks this saves 929,511 bytes across
+the sample after charging all dictionaries. Matching display and search
+fields share a value only after equality checks. Exceptions retain the
+original JSON. Each sorted UTF-8 key maps to positive row gaps and bit flags
+for title and author or source ID, aarecord_id and other claims. The SQLite
+directory indexes each compressed block by its last key. Prefix searches
+follow successive blocks. Full key comparison resolves exact hits.
+
+Verification compares every decoded field and independently removes each
+reconstructed posting from the reference set. All 235,293 exact and 365,908
+text postings matched. Rebuilding the retained layout produced identical
+SHA-256 digests for all three files. Peak process RSS across the sweep was
+128 MiB. Each build reserves 20 GiB plus room for a 64 MiB segment and
+a vacuum copy. Compaction repacks the database into 1 KiB pages.
+
+The projections use each family's measured allocated or logical bytes,
+whichever is larger, scaled to remaining lines. At 294.6 GiB free the
+32-row layout would leave about 16 GiB above the reserve and staging
+allowance. This is sensitive to source order, dictionary reuse and query
+fanout. No full shard has been converted. The builder currently holds a
+10k prefix and one inverted index in memory and requires the reference
+databases. A direct bounded builder, larger stratified measurements and
+latency qualification are needed before using this estimate for admission.
+The live catalog and its space check remain unchanged.
+
+From the primary checkout with the [slice installed](../GUIDE.md#offline-metadata-slice)
+and Python 3.15.1, run the following. The first command retains the 32-row
+shadow in metadata-compact-v2, compares digests on repeat, and discards the
+two larger-block trials after measurement. It never downloads records.
+
+```sh
+.venv/bin/python -m benchmarks.qualify_compact
+.venv/bin/python -c 'from benchmarks.qualify_compact import ROOT, compact; print(compact.search(ROOT, "oclc:22366642", limit=1))'
+```
