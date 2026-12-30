@@ -2,7 +2,10 @@
 """Verify SQLite segments and optionally require complete pinned collections."""
 import argparse
 import json
+import os
+import signal
 import sqlite3
+import sys
 import tempfile
 import time
 from contextlib import closing
@@ -14,7 +17,7 @@ from metadata import FAMILIES
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__,
+    ap = argparse.ArgumentParser(description=__doc__ + " Ctrl-C interrupts verification (130).",
         epilog="Example: python3 qualify_catalog.py --root . --require aarecords")
     ap.add_argument("--root", default=".", help="Directory with native segments (default current directory)")
     ap.add_argument("--output", default="qualification.json", help="Report path (default qualification.json)")
@@ -23,11 +26,15 @@ def main() -> int:
     args = ap.parse_args()
     root = Path(args.root).resolve()
     native_aa.DB = root / "native_aa.db"
+    output = Path(args.output)
+    paths = list(native_aa.databases())
+    if output.exists() and any(output.samefile(path) for path in paths):
+        ap.error("report would overwrite a catalog segment")
 
     segments = []
     total_records = total_bytes = 0
     declarations: list[tuple[str, str, int]] = []
-    for db_path in native_aa.databases():
+    for db_path in paths:
         with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)) as db:
             integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
             rows = db.execute("SELECT name, sha256, records FROM shards").fetchall()
@@ -77,15 +84,27 @@ def main() -> int:
         "all_ok": required_ok and all(s["ok"] for s in segments) and bool(segments),
         "queries": warm,
     }
-    output = Path(args.output)
     rendered = json.dumps(report, indent=1)
     with tempfile.TemporaryDirectory(dir=output.parent) as folder:
         staged = Path(folder) / "report.json"
-        staged.write_text(rendered + "\n")
+        with staged.open("x", encoding="utf-8") as stream:
+            stream.write(rendered + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
         staged.replace(output)
+        directory = os.open(output.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
     print(rendered)
     return 0 if report["all_ok"] else 1
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except KeyboardInterrupt:
+        print("Verification interrupted. Re-run to check the catalog.", file=sys.stderr)
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+        signal.raise_signal(signal.SIGINT)

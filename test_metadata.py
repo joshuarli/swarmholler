@@ -1,13 +1,16 @@
 import io
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import zlib
 
 from benchmarks.display_blocks import BLOCK, read_block, write_block
+import native_aa
 from inventory import metadata_coverage
 from metadata import Coordinate, FAMILIES, LIST_IDS, core, projected_claims
 
@@ -16,16 +19,35 @@ class MetadataTest(unittest.TestCase):
     def test_missing_required_collection(self):
         with tempfile.TemporaryDirectory() as folder:
             output = Path(folder) / "report.json"
-            result = subprocess.run([sys.executable, "qualify_catalog.py", "--root", folder,
-                                    "--require", "aarecords", "--output", str(output)],
+            segment = Path(folder) / "native_aa.db"
+            db = sqlite3.connect(segment)
+            try:
+                db.executescript(native_aa.SCHEMA)
+                native_aa.ingest_records(db, Path("aarecords__0.json.gz"), "a" * 64,
+                    [{"_id": "md5:" + "b" * 32, "file_unified_data": {"title_best": "雪"}}],
+                    lambda: None)
+            finally:
+                db.close()
+            command = [sys.executable, "qualify_catalog.py", "--root", folder, "--output"]
+            subprocess.run([*command, str(output)], check=True, capture_output=True, timeout=10)
+            self.assertTrue(json.loads(output.read_bytes())["all_ok"])
+            result = subprocess.run([*command, str(output), "--require", "aarecords"],
                                     check=False, capture_output=True, timeout=10)
             self.assertEqual(result.returncode, 1, result.stderr)
             report = json.loads(output.read_bytes())
             self.assertFalse(report["all_ok"])
             self.assertEqual(report["required"], ["aarecords"])
-            self.assertEqual(list(Path(folder).iterdir()), [output])
+            self.assertTrue(report["segments"][0]["exact_sample"])
+            before = segment.read_bytes()
+            result = subprocess.run([*command, str(segment)], check=False, capture_output=True, timeout=10)
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(segment.read_bytes(), before)
+            self.assertEqual(set(Path(folder).iterdir()), {output, segment})
 
     def test_pinned_coverage(self):
+        with patch.object(Path, "read_bytes", return_value=b'{"partitions":[]}'):
+            with self.assertRaises(ValueError):
+                metadata_coverage([])
         source = json.loads(Path(__file__).with_name("metadata_source.json").read_bytes())
         rows = [(p["name"], p["sha256"], p["rows"]) for p in source["partitions"]]
         self.assertEqual(len(rows), 36)

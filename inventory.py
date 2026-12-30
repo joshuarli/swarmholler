@@ -1,5 +1,6 @@
 """Small live summary of the local catalogs. No network requests."""
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -16,6 +17,7 @@ import native_aa
 import scimag
 
 ROOT = Path(__file__).resolve().parent
+SOURCE_SHA256 = "d492c4c6ad0efa7a81bf60b1f4fbb1c78b4e93263d64cb02cbd430b1e358e78f"
 
 
 class Coverage(TypedDict):
@@ -30,7 +32,10 @@ class Coverage(TypedDict):
 
 def metadata_coverage(rows: Iterable[tuple[str, str, int]]) -> Coverage:
     """Match native shard declarations against the snapshot without scanning items."""
-    source = json.loads(Path(__file__).with_name("metadata_source.json").read_bytes())
+    raw = Path(__file__).with_name("metadata_source.json").read_bytes()
+    if hashlib.sha256(raw).hexdigest() != SOURCE_SHA256:
+        raise ValueError("Metadata manifest does not match the pinned snapshot")
+    source = json.loads(raw)
     installed: dict[str, list[tuple[str, int]]] = defaultdict(list)
     for name, digest, count in rows:
         installed[name].append((digest, count))
