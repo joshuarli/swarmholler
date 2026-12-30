@@ -2,6 +2,8 @@
 
 Status: proposed / ready to execute. No performance target below is a measured result unless explicitly labelled baseline. Scope: a compact, offline bibliographic catalog and search engine for lawfully usable metadata, with open/public-domain and synthetic benchmark fixtures. This is not a full-text archive, content acquisition campaign, or retrieval/transport rewrite.
 
+Companion: [Metadata Completeness and Succinct Catalog](CAMPAIGN-METADATA.md) extends the corpus to all three bibliographic families and refines the shared P2/P3 storage targets. Follow its source/field coverage contract and use one coordinated compact-format program; the existing measured checkpoint remains authoritative.
+
 ## Mission
 
 Make the largest practical local catalog fit on a laptop with very limited free disk, without mandatory cloud services or dependence on a large staging disk. Optimize peak allocated bytes, installed bytes, ingest throughput, search quality, latency and RSS together. Prefer small, portable and independently verifiable artifacts. macOS arm64 is the primary qualification platform; Linux x86_64/arm64 is secondary. Keep the Python/SQLite baseline until a measured alternative earns its complexity.

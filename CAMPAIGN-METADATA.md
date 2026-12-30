@@ -1,0 +1,70 @@
+# Campaign: Metadata Completeness and Succinct Catalog
+
+Status: ready to execute; planning only. Companion to [Density](CAMPAIGN.md), sharing its P0–P4 work rather than starting another rewrite. Baseline main after PR #1: `8851706aa76436a6f7d0b6d9ec53ed4d59028751`. Scope: bibliographic metadata that may lawfully be processed and, separately, redistributed. No acquisition of copyrighted payloads, access-control bypass or retrieval/transport changes. Do not initiate bulk acquisition without owner approval.
+
+## North star
+
+Every eligible bibliographic source row accounted for, searchable offline in an extremely compact, random-access, immutable catalog. Separate logical completeness from physical duplication: share identical strings and records but preserve original identities, provenance, conflicting claims and distinct editions. Completeness is relative to an explicit source snapshot/profile, not every publication ever made or availability of a corresponding file.
+
+Reference candidate: February 8, 2026 Elasticsearch snapshot, independently preserved in [raw NDJSON](https://huggingface.co/datasets/maurienne-ai/annas_archive_index_2026-02-08_raw) and [55-column Parquet](https://huggingface.co/datasets/maurienne-ai/annas_archive_index_2026-02-08_parquet). Publisher-reported, not locally verified:
+
+| Collection | Original shards | Source rows | Parquet parts |
+|---|---:|---:|---:|
+| aarecords | 12 | 63,632,048 | 58 |
+| aarecords_journals | 12 | 95,689,475 | 36 |
+| aarecords_metadata | 12 | 1,368,490,969 | 240 |
+| Total | 36 | 1,527,812,492 | 334 |
+
+Parquet is ~309 GB compressed versus ~918 GB for raw; the 24 file/journal shards account for ~78 GB of Parquet. Source coordinates and checksums are documented; Parquet is a projection, not a lossless raw copy. Auxiliary tables and later revisions are outside these counts. Do not double count alternate encodings, source rows, or duplicate viewer configurations. ManyArchives / Many Copies remains an unqualified candidate: verify its identity, metadata schema, snapshot, manifest, coverage and rights before considering it as a supplemental source. No evidence that its entire corpus is available or equivalent.
+
+## M0 — Coverage contract and source qualification (critical path)
+
+- [ ] Inspect current source pins, native_aa.py, aa_sync.py, federation.py, inventory.py, catalog_types.py and build.py. Record actual installed coverage separately from documented source totals. Establish immutable revision and manifest digest for each eligible source, with schema fingerprint, expected counts, partition checksums, coordinates, rights and terms decision. Review contributor license and underlying third-party metadata terms separately; block sources whose use is not established. Keep engineering moving with redistributable/open or synthetic fixtures.
+- [ ] Define profiles: core searchable bibliographic records; separately installable extended bibliographic columns; optional raw fidelity where permitted. Define exact field contract before optimizing. Core retains original display title, authors, year including nonnumeric raw values, language, publisher, edition, document type, source identity and all available bibliographic identifier claims (DOI, ISBN variants, ISSN, OCLC, PMID, LCCN, Open Library and other namespaced IDs). Preserve original variants and conflicting claims in core or explicitly documented extension; never silently substitute a scalar first value for an identifier list. Separate normalization from original display. Extended includes subjects, classifications, alternate descriptive text and other allowed fields. Publish a loss/retention matrix versus raw input; do not call a projection lossless.
+- [ ] Use source snapshot + collection + original shard + source line/record ID as provenance; validate uniqueness and raw/normalized correspondence. For each partition reconcile expected, decoded, accepted, exact aliases, quarantined and rejected rows; categories disjoint; decoded = accepted + aliases + quarantined + rejected. Keep reason codes and exact verification of alias targets. A quarantined or rejected row is not a searchable record. Completion requires zero unexplained rows, verified all eligible records accessible, and explicit exceptions. Build coverage receipts and inventory status for uninstalled, partial, verified, blocked and superseded sources.
+- [ ] Compare raw and projected representations on lawfully usable paired samples and reconcile known field omissions. Investigate auxiliary bibliographic metadata, newer snapshots and sources such as Crossref, OpenAlex, Open Library, arXiv and Gutenberg as separate lanes subject to terms. Avoid counting a catalog hit as evidence of available payload.
+
+## M1 — Bounded import and representative corpus (parallel after contract)
+
+- [ ] Extend common typed bibliographic adapter to all three collection families, including metadata-only IDs. Maintain source namespace and preserve multiple identifier values. Evaluate projected Parquet batch reader (existing DuckDB dependency) against raw NDJSON reference; avoid materializing decompressed JSON or full input DB. Test null/empty distinctions, Unicode, conflicting editions, repeated and unique identifiers, malformed/oversized rows and out-of-order partitions.
+- [ ] Reuse merged P1 stream/checksum/no-copy publication and disk accounting; no duplicate ingestion framework. Budget input, output, scratch, sorting, dictionaries, old generations and reserve. Independently sealed resumable partitions; no speculative prefetch under a tight cap. Never delete user input. Campaign-owned input cleanup is explicit opt-in only after durable publication and receipt.
+- [ ] Extend benchmark harness to deterministic 10k/1M/10M rows and a pinned rights-cleared representative sample of each family. Measure length, entropy, field cardinality, exact tuple duplication, identifier namespace distributions, text token frequencies, cross-shard duplicate rates and realistic multilingual/long-tail queries. Record all inputs, code revision, CPU/OS/filesystem, versions and raw JSON measurements. No full-scale download or production-ratio claims from synthetic tests.
+
+## M2 — Succinct format: one coordinated P2/P3 program
+
+Continue the merged direct 32-row compressed-block candidate, not a fresh rewrite. PR #1 checkpoint reports 160.9 B/row at 250k synthetic rows before optional DOI stem factoring (another 2.78% reduction), 33–36% smaller shadow-search files and identical ordered hits; these are promising but not representative of the billion-row corpus. See [benchmarks](benchmarks/README.md). Do not promote without measured comparison.
+
+Prescriptive candidate (format decisions remain benchmark-gated):
+
+- [ ] Immutable, versioned little-endian segments, initially sweep 1–4M rows; typed section directory with lengths, digests, codec IDs, profile/schema and source receipts. Read-only mmap for indexes where useful; bounded decompression cache. No whole-segment decode for a top-20 result. Use deterministic layouts; reject unsupported versions, invalid bounds, corrupt blocks, integer overflow, truncated files, invalid UTF-8 and excessive decoded size. Independent section checks and manifest digest.
+- [ ] Separate display, identifiers, provenance and search postings. Measure current 32-row lazy display blocks versus 16/64/128 rows and byte-sized blocks. Compare zstd levels/dictionaries, front-coded string tables with restart points, dictionary-coded repeated strings/author tuples, bit-packed low-cardinality columns, sparse null maps and delta-varint offsets. Reuse exact strings/tuples only after byte equality. Preserve lossless decoding for each profile. Prefer adaptive encodings based on actual cardinality; no compression that discards meaningful variants.
+- [ ] Use exact namespaced ID lookups: compare sorted front-coded/FST dictionary, prefix/stem factoring, packed numeric suffixes where reversible, and candidate fingerprint with full-key verification. Measure existing DOI stem factoring and aa_dois.py block patterns first. Never use a truncated hash as definitive identity. Preserve all aliases and one-to-many claims.
+- [ ] Prototype succinct title/author inverted index only after component accounting: front-coded/FST term dictionary, delta-varint or Elias-Fano postings, block-packed integers, adaptive dense bitmap representation. Preserve phrase/prefix/column semantics, Unicode behavior, pagination and exact matching. Compare search postings against current external-content FTS5. Keep display normalization separate from query normalization. No lossy search shortcut in core profile.
+- [ ] Exploit cross-shard exact repetition through bounded shared dictionaries or compaction only if net savings beat build amplification and random-read costs. Consider sorted row IDs and deterministic per-source coordinate ranges to avoid repeating provenance. Do not merge distinct editions or conflicting claims. Segment compaction must be optional, budgeted and recoverable; small updates must not rewrite the corpus.
+- [ ] Compare total installed bytes and peak working bytes against optimized SQLite and projected Parquet + equivalent search index. Include every mandatory index, dictionary, offset table, receipt and filesystem overhead; report actual allocated and logical bytes. A minimal Rust reader/builder is acceptable only under the existing P3 promotion criteria (>=30% total reduction against optimized SQLite at comparable search quality/latency or compelling measured equal-size throughput advantage). Keep reference Python/SQLite and differential tests until parity. No separate second compact-format implementation.
+
+## M3 — Budget ladder and qualification
+
+All values below are hypotheses, not measured promises. Denominator is accepted source rows with exact aliases accounted for; also report physical unique rows and bytes by component/profile. At reported snapshot cardinality:
+
+| Core all-in bytes/source row | 159.3M general + journal | 1.528B full snapshot |
+|---:|---:|---:|
+| 100 | 14.8 GiB | 142.3 GiB |
+| 60 | 8.9 GiB | 85.4 GiB |
+| 40 | 5.9 GiB | 56.9 GiB |
+| 30 | 4.5 GiB | 42.7 GiB |
+
+- [ ] Retain density campaign's 100 B first and 60 B ambitious gates; add 40 B stretch and 30 B research targets. A 50 GiB full-corpus core requires <=35.1 B/source row; treat as stretch, not guaranteed. A 30 GiB total requires <=21.1 B/row and is not the default requirement for complete coverage. Quantify separate extended/raw profile cost. Do not silently remove fields/records to reach a size.
+- [ ] Target warm p95 top-20 <=100 ms (stretch <=30 ms), genuine cold p95 <=500 ms (stretch <=200 ms), bounded ingest RSS <=1 GiB (stretch 512 MiB), search <=512 MiB (stretch 256 MiB), scratch beyond actively building output <=4 GiB (stretch <=1 GiB where source permits). Reuse P0 golden queries and benchmark protocol. Report p50/p95/p99, row rates and peak allocated disk; include shard fanout, cold starts and real macOS arm64/APFS and Linux musl qualification. Separate fixture measurements, extrapolation and actual full build.
+- [ ] Differential exact identifier, title/author, original field round-trip, all aliases, Unicode, edition/variant, null, broad query, stable pagination and deterministic ordering tests. Match baseline ordered results where semantics unchanged; for explicit ranking changes require existing recall/nDCG gates. Fault-inject corruption, truncation, ENOSPC, kill/resume and concurrent readers. Fuzz format decoder; deterministic byte-for-byte rebuild tests.
+- [ ] Publish Pareto report and select encoding by evidence. Do not promote a denser but materially worse search path or exceed storage budget silently. If 40/30 B proves unrealistic, retain smallest validated profile and document lower-bound components.
+
+## M4 — Installation, federation, updates and closure
+
+- [ ] Integrate selected representation with existing federation and inventory; bounded top-k merge and stable cursor, avoid opening every segment for exact lookup when routing metadata permits. Explicit coverage and unavailable vs negative search distinction.
+- [ ] Package independently verified read-only segments where redistribution rights allow, otherwise local reproducible build path. Install directly to final storage, with bounded scratch, atomic registration and rollback. Core works with zero network; optional extended profiles can be added without rebuilding core.
+- [ ] Report partition manifest and completeness ledger, field coverage, exact accepted/alias/reject totals, checksums, storage/RSS/latency and update policy. Owner approval required before any bulk external transfer, major compute cost or publication. Qualify a bounded representative build first, then explicit per-collection rollout and verify final counts. Missing rights/availability or full-scale qualification remains a blocker, not a passed gate.
+
+## Execution order
+
+M0 and representative fixture work first; parallel lanes for common adapter/coverage (M1), existing density candidate measurement (M2), and validation design (M3). M2 must use M0 field contract; M4 follows measured promotion. Keep small commits and update both campaign checkpoints with linked machine-readable evidence. No speculative parallel storage rewrites. Completion means qualified full eligible snapshot for declared profile, actual verified counts and measured footprint, not merely source discovery or a synthetic size extrapolation.
