@@ -13,7 +13,11 @@ import struct
 import subprocess
 import tempfile
 import time
+from collections.abc import Iterable
 from pathlib import Path
+from typing import TypedDict
+
+from catalog_types import json_object
 
 ROOT = Path(__file__).resolve().parent / "aa-index"
 INPUT = ROOT / "scimag.tsv.xz"
@@ -23,12 +27,12 @@ SHA256 = "6d395fd668249e09475f1ad1d3eaf8729ba95c904c784060908a73fd3bddbd5f"
 ENTRY = struct.Struct(">12sI16s")
 
 
-def fingerprint(doi):
+def fingerprint(doi: str) -> bytes:
     """Use 96 bits to locate a candidate. Verify bytes separately against MD5."""
     return hashlib.sha256(doi.strip().lower().encode()).digest()[:12]
 
 
-def _index(stream, directory):
+def _index(stream: Iterable[str], directory: Path) -> dict[str, int]:
     csv.field_size_limit(16 * 1024 * 1024)
     reader = csv.reader(stream, delimiter="\t")
     fields = next(reader)
@@ -39,7 +43,7 @@ def _index(stream, directory):
     # Avoid requiring 256 simultaneous open descriptors on macOS.
     buckets = [bytearray() for _ in range(256)]
 
-    def flush(i):
+    def flush(i: int) -> None:
         with (directory / f"{i:02x}").open("ab") as out:
             out.write(buckets[i])
         buckets[i].clear()
@@ -72,7 +76,7 @@ def _index(stream, directory):
     return stats
 
 
-def build():
+def build() -> dict[str, int]:
     if INDEX.exists():
         raise FileExistsError(INDEX)
     ROOT.mkdir(exist_ok=True)
@@ -97,7 +101,10 @@ def build():
             text=True,
             encoding="utf8",
         ) as process:
-            stats = _index(process.stdout, Path(staging))
+            output = process.stdout
+            if output is None:
+                raise RuntimeError("Missing decompressor pipe")
+            stats = _index(output, Path(staging))
             if process.wait() != 0:
                 raise ValueError("xz decompression failed")
         if stats["count"] + stats["missing_doi"] != 64195945:
@@ -106,13 +113,20 @@ def build():
         return stats
 
 
-def status():
+def status() -> dict[str, object]:
     if not INDEX.exists():
         return dict(ready=False, count=0)
-    return dict(ready=True, **json.loads((INDEX / "status.json").read_text()))
+    return dict(ready=True, **json_object((INDEX / "status.json").read_text()))
 
 
-def older_lookup(doi):
+class ScimagReference(TypedDict):
+    scimag_id: int
+    md5: str
+    name: str
+    zip_name: str
+
+
+def older_lookup(doi: str) -> list[ScimagReference]:
     if not INDEX.exists():
         return []
     doi = re.sub(
@@ -130,10 +144,10 @@ def older_lookup(doi):
     return rows
 
 
-def reference(num, digest):
+def reference(num: int, digest: str) -> ScimagReference:
     start = num // 100000 * 100000
     z = num // 1000 * 1000
-    return dict(
+    return ScimagReference(
         scimag_id=num,
         md5=digest,
         name=f"sm_{start:08d}-{start + 99999:08d}.torrent",
@@ -141,7 +155,7 @@ def reference(num, digest):
     )
 
 
-def lookup(doi):
+def lookup(doi: str) -> list[ScimagReference]:
     """Combine the 2017 index with exact file links from local native shards."""
     from native_aa import DB, search
 
@@ -152,7 +166,10 @@ def lookup(doi):
         for row in search(doi):
             if not (row.get("scimag_id") and row.get("md5")):
                 continue
-            entry = reference(row["scimag_id"], row["md5"])
+            source_id, source_md5 = row["scimag_id"], row["md5"]
+            if not isinstance(source_id, int) or not isinstance(source_md5, str):
+                raise TypeError("native catalog has invalid SciMag reference fields")
+            entry = reference(source_id, source_md5)
             if entry not in matches:
                 matches.append(entry)
     return matches

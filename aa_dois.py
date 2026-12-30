@@ -11,6 +11,8 @@ import zlib
 from contextlib import closing
 from pathlib import Path
 
+from catalog_types import json_object
+
 ROOT = Path(__file__).resolve().parent / "aa-index"
 SOURCE = (
     ROOT
@@ -29,15 +31,15 @@ ESCAPED = re.compile(rb"\\(.)")
 PREFIX = re.compile(rb"^(?:doi:\s*|https?://(?:dx\.)?doi\.org/)")
 
 
-def normalize(raw):
+def normalize(raw: bytes) -> bytes:
     return PREFIX.sub(b"", raw.strip(b"\x00 \t\r\n").lower()).strip()
 
 
-def unescape(raw):
+def unescape(raw: bytes) -> bytes:
     return ESCAPED.sub(lambda m: ESCAPES.get(m[1], m[1]), raw)
 
 
-def build(source=SOURCE):
+def build(source: Path = SOURCE) -> dict[str, object]:
     if DB.exists():
         raise FileExistsError(DB)
     DB.parent.mkdir(parents=True, exist_ok=True)
@@ -52,10 +54,10 @@ def build(source=SOURCE):
             """)
             if stream.readline().rstrip() != b'"doi"':
                 raise ValueError("Unexpected DOI header")
-            batch = []
+            batch: list[bytes] = []
             scanned = skipped = escaped = 0
 
-            def flush():
+            def flush() -> None:
                 batch.sort()
                 for i in range(0, len(batch), 4096):
                     block = batch[i : i + 4096]
@@ -100,22 +102,22 @@ def build(source=SOURCE):
     return status()
 
 
-def _connect():
+def _connect() -> sqlite3.Connection:
     return sqlite3.connect(DB.as_uri() + "?mode=ro&immutable=1", uri=True)
 
 
-def status():
+def status() -> dict[str, object]:
     if not DB.is_file():
         return {"available": False}
     with closing(_connect()) as db:
         return {
             "available": True,
             "bytes": DB.stat().st_size,
-            **json.loads(db.execute("select stats from info").fetchone()[0]),
+            **json_object(db.execute("select stats from info").fetchone()[0]),
         }
 
 
-def contains(doi):
+def contains(doi: str) -> bool | None:
     if not DB.is_file():
         return None
     value = normalize(doi.encode())

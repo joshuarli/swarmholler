@@ -1,0 +1,35 @@
+[project]
+tools = []
+jobs = 2
+
+[project.env]
+UV_PYTHON_DOWNLOADS = "never"
+UV_PYTHON_PREFERENCE = "only-system"
+PYTHONDONTWRITEBYTECODE = "1"
+
+[profiles.test]
+checks = ["offline"]
+
+[profiles.dev]
+checks = ["offline", "lint", "types"]
+
+[checks.offline]
+command = [".venv/bin/uv", "run", "--locked", "--no-sync", "python", "-B", "dev/offline_tests.py"]
+level = "local"
+resources = ["workspace"]
+timeout = 120
+hint = "Sync the locked project environment, then inspect the offline test suite."
+
+[checks.lint]
+command = [".venv/bin/uv", "run", "--locked", "--no-sync", "ruff", "check", ".", "swarmholler"]
+level = "local"
+resources = ["workspace"]
+timeout = 90
+hint = "Run pinned Ruff directly to see findings; fix root causes, not rules."
+
+[checks.types]
+command = [".venv/bin/uv", "run", "--locked", "--no-sync", "ty", "check", ".", "swarmholler"]
+level = "local"
+resources = ["workspace"]
+timeout = 90
+hint = "Run pinned ty directly to see the unresolved type and dependency boundaries."

@@ -1,6 +1,7 @@
 """Join only exact, unambiguous release names to a local inventory."""
 
 import json
+import os
 import re
 import sqlite3
 import sys
@@ -11,7 +12,7 @@ import duckdb
 from fetch import fetch, files
 
 
-def build(path):
+def build(path: str | os.PathLike[str]) -> None:
     entries = json.loads(Path(path).read_text())
     hashes = {}
     for e in entries:

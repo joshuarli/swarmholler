@@ -9,11 +9,12 @@ from unittest.mock import patch
 
 import archive_map
 import mirror_manifests as mirror
-from test_archive_map import bencode
+from gather_manifests import ManifestRecord
+from test_archive_map import BencodeValue, bencode
 
 
-def release(key, group="books", obsolete=False):
-    return dict(
+def release(key: str, group: str = "books", obsolete: bool = False) -> ManifestRecord:
+    return ManifestRecord(
         btih=key,
         display_name=key + ".torrent",
         group_name=group,
@@ -50,7 +51,7 @@ class QueueTest(unittest.TestCase):
         self.enterContext(patch.object(mirror, "CACHE", cache))
         self.enterContext(patch.object(mirror, "RESERVE", 0))
         self.enterContext(patch.object(archive_map, "DB", folder / "map.db"))
-        info = {
+        info: dict[bytes, BencodeValue] = {
             b"name": b"sample",
             b"length": 3,
             b"piece length": 16384,
@@ -67,12 +68,18 @@ class QueueTest(unittest.TestCase):
             mirror.run(path)
             mirror.run(path)
             self.assertEqual(fetch.call_count, 1)
-            self.assertEqual(mirror.status(path)["verified"], 1)
+            status = mirror.status(path)
+            assert status is not None
+            self.assertEqual(status["verified"], 1)
             (cache / (h + ".torrent")).unlink()
-            self.assertEqual(mirror.status(path)["verified"], 0)
+            status = mirror.status(path)
+            assert status is not None
+            self.assertEqual(status["verified"], 0)
             mirror.run(path)
             self.assertEqual(fetch.call_count, 2)
-            self.assertEqual(mirror.status(path)["verified"], 1)
+            status = mirror.status(path)
+            assert status is not None
+            self.assertEqual(status["verified"], 1)
 
     def test_duplicate_hashes_fail(self):
         with tempfile.TemporaryDirectory() as d:

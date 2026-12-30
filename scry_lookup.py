@@ -8,8 +8,35 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import quote, unquote
 
+from catalog_types import json_object
 
-def scry_sql(sql, max_seconds):
+
+def _json_list(value: object) -> list[object]:
+    if not isinstance(value, list):
+        raise ValueError("Expected a Scry JSON array")
+    return [item for item in value]
+
+
+def _field(value: object, key: str) -> object:
+    if not isinstance(value, dict):
+        raise ValueError("Expected a Scry JSON object")
+    for name, field in value.items():
+        if isinstance(name, str) and name == key:
+            return field
+    raise KeyError(key)
+
+
+def _text(value: object) -> str:
+    if not isinstance(value, str):
+        raise ValueError("Expected Scry text")
+    return value
+
+
+def _strings(value: object) -> list[str]:
+    return [_text(item) for item in _json_list(value)]
+
+
+def scry_sql(sql: str, max_seconds: int) -> str:
     key = os.environ.get("SCRY_API_KEY", "").strip()
     path = Path.home() / ".scry-key"
     if not key and path.is_file():
@@ -40,18 +67,20 @@ def scry_sql(sql, max_seconds):
         raw = next(
             line[5:].strip() for line in raw.splitlines() if line.startswith("data:")
         )
-    obj = json.loads(raw)
-    if "error" in obj or obj["result"].get("isError"):
+    obj = json_object(raw)
+    result = obj.get("result")
+    if "error" in obj or (isinstance(result, dict) and result.get("isError")):
         raise SystemExit(
             "Scry rejected the query. Check your account and search terms."
         )
-    return obj["result"]["content"][0]["text"]
+    content = _json_list(_field(result, "content"))
+    return _text(_field(content[0], "text"))
 
 
 FAMILIES = ("files", "journals", "metadata")
 
 
-def parse_doi(value):
+def parse_doi(value: str) -> str | None:
     value = value.strip()
     if re.match(r"^https?://(?:dx\.)?doi\.org/", value, re.IGNORECASE):
         value = unquote(value.split("/", 3)[3])
@@ -61,7 +90,7 @@ def parse_doi(value):
     return None
 
 
-def record(row, requested_doi):
+def record(row: list[object], requested_doi: str | None) -> dict[str, object]:
     keys = (
         "title",
         "author",
@@ -73,6 +102,7 @@ def record(row, requested_doi):
         "family",
     )
     hit = dict(zip(keys, row))
+    rid = _text(hit["record_id"])
     hit["source_id"] = "Scry"
     snapshot, has_file, has_paper_fulltext, filesize, md5, sha1, sha256 = row[9:]
     hit.update(
@@ -91,20 +121,19 @@ def record(row, requested_doi):
         candidates = sorted(
             {
                 v.lower()
-                for v in values
+                for v in _strings(values)
                 if len(v) == length
                 and re.fullmatch("[a-fA-F0-9]+", v)
-                and algorithm + ":" + v.lower() != hit["record_id"].lower()
+                and algorithm + ":" + v.lower() != rid.lower()
             }
         )
         if candidates:
             hit[algorithm + "_candidates"] = candidates
-    rid = hit["record_id"]
     if re.fullmatch("md5:[0-9a-fA-F]{32}", rid):
         hit["md5"] = rid[4:].lower()
     # Identifier arrays can contain noisy matches. Prefer an exact query or the
     # DOI key, and otherwise offer a link only for a single unambiguous DOI.
-    dois = {value for raw in row[8] if (value := parse_doi(raw))}
+    dois = {value for raw in _strings(row[8]) if (value := parse_doi(raw))}
     doi = requested_doi or parse_doi(rid)
     if not doi and len(dois) == 1:
         doi = next(iter(dois))
@@ -116,7 +145,14 @@ def record(row, requested_doi):
     return hit
 
 
-def lookup(q, title, author, limit, family="files", content_type=None):
+def lookup(
+    q: str,
+    title: str,
+    author: str,
+    limit: int | str,
+    family: str = "files",
+    content_type: str | None = None,
+) -> list[dict[str, object]]:
     if family not in FAMILIES:
         raise ValueError("Unknown Scry family")
     q = q.strip()
@@ -173,7 +209,7 @@ def lookup(q, title, author, limit, family="files", content_type=None):
         + " AND ".join(conditions)
         + f" LIMIT {max(1, min(int(limit), 100))}"
     )
-    result = json.loads(scry_sql(sql, max_seconds=10))
+    result = json_object(scry_sql(sql, max_seconds=10))
     if result.get("deadline_partial"):
         print("Scry timed out. Results may be incomplete.", file=sys.stderr)
-    return [record(row, doi) for row in result["rows"]]
+    return [record(_json_list(row), doi) for row in _json_list(result["rows"])]

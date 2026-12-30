@@ -23,7 +23,7 @@ class PaperDownload(unittest.TestCase):
                 normalize(bad)
 
     def test_closed(self):
-        def fetch(url, path, *a):
+        def fetch(url: str, path: Path, limit: int, deadline: float) -> None:
             path.write_text(
                 json.dumps(
                     {
@@ -44,7 +44,7 @@ class PaperDownload(unittest.TestCase):
     def test_reject_html_and_fallback(self):
         sample = b"%PDF-1.4\nstartxref\n200\n%%EOF\n"
 
-        def fetch(url, path, *a):
+        def fetch(url: str, path: Path, limit: int, deadline: float) -> None:
             if "api.openalex.org" in url:
                 path.write_text(
                     json.dumps(
@@ -71,7 +71,7 @@ class PaperDownload(unittest.TestCase):
             self.assertEqual(fn.call_count, 3)
 
     def test_mismatch(self):
-        def fetch(url, path, *a):
+        def fetch(url: str, path: Path, limit: int, deadline: float) -> None:
             path.write_text(json.dumps({"doi": DOI + "x"}))
 
         with patch("open_papers._fetch", side_effect=fetch):

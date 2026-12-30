@@ -7,6 +7,7 @@ import sqlite3
 import tempfile
 from contextlib import closing
 from pathlib import Path
+from typing import TypedDict
 
 from catalog_query import match_expression
 
@@ -15,14 +16,27 @@ DB = ROOT / "papers.db"
 DEFAULT_MIRROR = ROOT.parent / "IACR-eprint-mirror"
 
 
-def identifier(value):
+class PaperHit(TypedDict):
+    title: str | None
+    author: str | None
+    year: str
+    source_id: str
+    url: str
+    local_path: str | None
+    rights: str | None
+    format: str
+    lang: str
+    md5: str
+
+
+def identifier(value: str) -> str:
     m = re.fullmatch(r"(?:iacr:)?([0-9]{4})/([0-9]{1,4})", value.strip(), re.I)
     if not m:
         raise ValueError("Expected an ePrint ID like 1996/001")
     return f"{m[1]}/{int(m[2]):03d}"
 
 
-def local_pdf(root, key, relative):
+def local_pdf(root: Path, key: str, relative: str | None) -> str | None:
     if not relative or not re.fullmatch(r"[0-9]{4}/[0-9]{1,4}\.pdf", relative):
         return None
     if identifier(relative[:-4]) != key:
@@ -31,7 +45,7 @@ def local_pdf(root, key, relative):
     return str(path) if path.is_relative_to(root) and path.is_file() else None
 
 
-def build(mirror=DEFAULT_MIRROR, live=None):
+def build(mirror: Path = DEFAULT_MIRROR, live: Path | None = None) -> tuple[int, int]:
     mirror = mirror.resolve(strict=True)
     if live is None:
         snapshots = sorted(mirror.glob(".git/eprint/????-??-??/live.jsonl"))
@@ -77,13 +91,13 @@ def build(mirror=DEFAULT_MIRROR, live=None):
     return count, available
 
 
-def _rows(sql, args):
+def _rows(sql: str, args: tuple[str | int, ...]) -> list[PaperHit]:
     if not DB.is_file():
         return []
     with closing(sqlite3.connect(DB.as_uri() + "?mode=ro", uri=True)) as db:
         root = Path(db.execute("select root from config").fetchone()[0])
         return [
-            dict(
+            PaperHit(
                 title=title,
                 author=author,
                 year=key[:4],
@@ -99,7 +113,7 @@ def _rows(sql, args):
         ]
 
 
-def by_id(source_id):
+def by_id(source_id: str) -> PaperHit | None:
     try:
         key = identifier(source_id)
     except ValueError:
@@ -108,7 +122,8 @@ def by_id(source_id):
     return rows[0] if rows else None
 
 
-def search(q="", title="", author="", offset=0, limit=40):
+def search(q: str = "", title: str = "", author: str = "", offset: int = 0,
+           limit: int = 40) -> list[PaperHit]:
     if re.fullmatch(r"(?:iacr:)?[0-9]{4}/[0-9]{1,4}", q.strip(), re.I) and not (
         title or author
     ):

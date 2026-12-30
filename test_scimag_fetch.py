@@ -9,6 +9,7 @@ from unittest.mock import patch
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import scimag_fetch as sf
+from test_archive_map import BencodeValue
 from test_retrieval import encode
 
 
@@ -30,7 +31,7 @@ class SciMagFetch(unittest.TestCase):
             z.writestr("irrelevant.pdf", b"%PDF-other")
             z.writestr("../../escape.pdf", self.paper)
         self.payload = data.getvalue()
-        info = {
+        info: dict[bytes, BencodeValue] = {
             b"name": b"00000000",
             b"piece length": 16384,
             b"pieces": hashlib.sha1(b"x" + self.payload).digest(),
@@ -62,7 +63,7 @@ class SciMagFetch(unittest.TestCase):
             patch.object(sf.retrieval, "transfer", side_effect=self.deliver)
         )
 
-    def deliver(self, path, idx, stage, timeout):
+    def deliver(self, path: Path, idx: int, stage: Path, timeout: int) -> Path:
         self.assertEqual(idx, 2)
         archive = stage / "book"
         archive.write_bytes(self.payload)

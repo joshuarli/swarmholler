@@ -5,6 +5,7 @@ import shutil
 import sqlite3
 import sys
 import time
+from collections.abc import Iterable
 from pathlib import Path
 
 import duckdb
@@ -25,7 +26,7 @@ create table books(id integer primary key,title text,author text,year text,lang 
 reader = duckdb.connect(config={"threads": 2, "memory_limit": "512MB"})
 
 
-def add(rows):
+def add(rows: Iterable[tuple[object, ...]]) -> None:
     db.executemany(
         "insert into books(title,author,year,lang,format,md5,source_id) values(?,?,?,?,?,?,?)",
         rows,

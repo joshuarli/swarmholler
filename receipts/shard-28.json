@@ -1,0 +1,19 @@
+{
+ "idx": 28,
+ "name": "aarecords__2.json.gz",
+ "path": "aa_derived_mirror_metadata_20260208/elasticsearch/aarecords__2.json.gz",
+ "compressed_bytes": 13965354763,
+ "sha256": "bbe48f14f8b64e4cc10dc71886434c7122c806876d361dba16da30830a161413",
+ "records": 5303928,
+ "elapsed_s": 3897.68,
+ "max_db_bytes": 8589934592,
+ "reserve_bytes": 21474836480,
+ "published": [
+  "/private/tmp/swarm-pr1/native_aa.db",
+  "/private/tmp/swarm-pr1/native_aa.db.aarecords__11.json.gz.db",
+  "/private/tmp/swarm-pr1/native_aa.db.aarecords__2.json.gz.db",
+  "/private/tmp/swarm-pr1/native_aa.db.aarecords__7.json.gz.db",
+  "/private/tmp/swarm-pr1/native_aa.db.aarecords__8.json.gz.db",
+  "/private/tmp/swarm-pr1/native_aa.db.aarecords__9.json.gz.db"
+ ]
+}

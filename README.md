@@ -29,6 +29,11 @@ python3 -m venv .venv
 
 At this point you can unplug the network and keep searching. The starter catalog combines a [Z-Library snapshot through August 2022](https://huggingface.co/datasets/P1ayer-1/annas-archive-index) with Project Gutenberg. DuckDB reads the Parquet files during import. SQLite FTS5 handles search.
 
+## Development
+
+See [the locked development environment](docs/development.md) for Buildlib,
+offline tests, strict Python checks, and qualification status.
+
 ## Why does a 200 kB paper need a 639 MB download?
 
 Take [this BMJ paper about swallowed coins](https://doi.org/10.1136/bmj.b5066). The [SciMag index](GUIDE.md#other-indexes) maps its DOI to record 44,768,452 and an MD5. The PDF is 200,751 bytes. It lives in `libgen.scimag44768000-44768999.zip`, a 639,239,745-byte ZIP inside a torrent covering 100,000 paper IDs.

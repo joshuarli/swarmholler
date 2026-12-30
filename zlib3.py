@@ -8,11 +8,13 @@ import re
 import sqlite3
 import subprocess
 import tempfile
+from collections.abc import Collection, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 
 from catalog_query import match_expression
+from catalog_types import json_object
 
 ROOT = Path(__file__).resolve().parent
 DB = ROOT / "zlib3.db"
@@ -30,17 +32,26 @@ insert into terms(terms,rank) values('integrity-check',1);
 """
 
 
-def build():
+def build() -> None:
     import duckdb
 
     if DB.exists():
         raise SystemExit("zlib3.db already exists")
-    manifest = json.loads((ROOT / "zlib3_source.json").read_text())
+    manifest = json_object((ROOT / "zlib3_source.json").read_text())
+    revision = manifest["revision"]
+    files = manifest["files"]
+    if not isinstance(revision, str) or not isinstance(files, dict):
+        raise ValueError("Invalid zlib3 source manifest")
+    inputs: list[tuple[str, str]] = []
+    for name, digest in files.items():
+        if not isinstance(name, str) or not isinstance(digest, str):
+            raise ValueError("Invalid zlib3 source filename or digest")
+        inputs.append((name, digest))
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         folder = Path(tmp)
         target = folder / "zlib3.db"
 
-        def fetch(item):
+        def fetch(item: tuple[str, str]) -> Path:
             name, digest = item
             path = folder / Path(name).name
             subprocess.run(
@@ -53,7 +64,7 @@ def build():
                     "300",
                     "-o",
                     str(path),
-                    f"{BASE}/{manifest['revision']}/{name}",
+                    f"{BASE}/{revision}/{name}",
                 ],
                 check=True,
             )
@@ -74,7 +85,7 @@ def build():
                 + CREATE
             )
             with ThreadPoolExecutor(3) as pool:
-                for path in pool.map(fetch, manifest["files"].items()):
+                for path in pool.map(fetch, inputs):
                     cur = con.execute(
                         """select metadata.zlibrary_id,aacid,trim(coalesce(metadata.title,'')),trim(coalesce(metadata.author,'')),metadata.year,metadata.language,metadata.extension,lower(metadata.md5_reported),metadata.filesize_reported,to_json(metadata.isbns),metadata.date_added from read_parquet(?)""",
                         [str(path)],
@@ -100,23 +111,38 @@ FILE_ID = re.compile(
 )
 
 
-def release_table(inventory):
-    releases = {}
-    for item in json.loads(inventory.read_bytes()):
-        name = item["display_name"]
+def release_table(inventory: Path) -> dict[str, tuple[str, str]]:
+    releases: dict[str, tuple[str, str] | None] = {}
+    inventory_rows: object = json.loads(inventory.read_bytes())
+    if not isinstance(inventory_rows, list):
+        raise ValueError("Expected a zlib3 inventory list")
+    for item in inventory_rows:
+        if not isinstance(item, dict):
+            raise ValueError("Expected a zlib3 inventory entry")
+        fields: dict[str, object] = {
+            key: value for key, value in item.items() if isinstance(key, str)
+        }
+        name = fields["display_name"]
+        if not isinstance(name, str):
+            raise ValueError("Expected a zlib3 release filename")
         match = RELEASE_NAME.fullmatch(name)
-        if not match or item.get("obsolete"):
+        if not match or fields.get("obsolete"):
             continue
-        btih = item["btih"].lower()
+        raw_btih = fields["btih"]
+        if not isinstance(raw_btih, str):
+            raise ValueError("Invalid torrent hash")
+        btih = raw_btih.lower()
         if not re.fullmatch(r"[a-f0-9]{40}", btih):
             raise ValueError("Invalid torrent hash")
         timestamp = match[1]
         if releases.setdefault(timestamp, (name, btih)) != (name, btih):
             releases[timestamp] = None
-    return {k: v for k, v in releases.items() if v}
+    return {k: v for k, v in releases.items() if v is not None}
 
 
-def file_rows(stream, releases, first, last):
+def file_rows(
+    stream: Iterable[bytes], releases: Collection[str], first: int, last: int
+) -> Iterator[tuple[int, str, str, str]]:
     if (
         next(iter(stream), b"").strip()
         != b'"aacid","primary_id","md5","byte_offset","byte_length"'
@@ -133,13 +159,16 @@ def file_rows(stream, releases, first, last):
         identifier = int(primary)
         if identifier < first or identifier > last:
             continue
-        group = match[1].decode()
+        stamp: object = match[1]
+        if not isinstance(stamp, bytes):
+            raise ValueError("Invalid zlib3 release timestamp")
+        group = stamp.decode()
         if group not in releases or not re.fullmatch(rb"[0-9a-fA-F]{32}", digest):
             continue
         yield identifier, key.decode(), digest.decode().lower(), group
 
 
-def map_files(source, inventory):
+def map_files(source: Path, inventory: Path) -> None:
     """Require agreement between record ID, file ID, digest and a unique release."""
     target = DB.with_name("zlib3_files.db")
     if target.exists():
@@ -149,13 +178,21 @@ def map_files(source, inventory):
         raise ValueError("Missing zlib3_files release names")
     with tempfile.TemporaryDirectory(dir=DB.parent) as tmp:
         work = Path(tmp) / target.name
-        with closing(sqlite3.connect(work)) as db:
+        # URI handling must be enabled on the connection for ATTACH, even
+        # on SQLite builds that default it off. Both paths are local and
+        # Path.as_uri escapes URI metacharacters before fixed options.
+        with closing(sqlite3.connect(work.resolve().as_uri() + "?mode=rwc", uri=True)) as db:
             db.execute(
                 "attach database ? as catalog", (DB.as_uri() + "?mode=ro&immutable=1",)
             )
-            first, last = db.execute(
+            bounds = db.execute(
                 "select min(zlibrary_id),max(zlibrary_id) from catalog.books"
             ).fetchone()
+            if bounds is None:
+                raise ValueError("Missing zlib3 numeric ID bounds")
+            first, last = bounds
+            if not isinstance(first, int) or not isinstance(last, int):
+                raise ValueError("Missing zlib3 numeric ID bounds")
             db.executescript("""
                 pragma journal_mode=off;
                 pragma synchronous=off;
@@ -176,18 +213,20 @@ def map_files(source, inventory):
             db.execute("""delete from links where file_aacid is null or not exists
               (select 1 from catalog.books b where b.zlibrary_id=links.zlibrary_id and b.md5_reported=links.md5)""")
             db.commit()
-            count = db.execute("select count(*) from links").fetchone()[0]
-            if not count:
+            count = db.execute("select count(*) from links").fetchone()
+            if not count or not count[0]:
                 raise ValueError("No matching records")
-            print("Linked", count)
+            print("Linked", count[0])
         work.rename(target)
 
 
-def search(q="", title="", author="", offset=0, limit=40):
+def search(
+    q: str = "", title: str = "", author: str = "", offset: int = 0, limit: int = 40
+) -> list[dict[str, object]]:
     """Fielded search, or lookup by reported hash, source ID or AA record ID."""
     query = q.strip()
     conditions = []
-    params = []
+    params: list[str | int] = []
     if re.fullmatch("[0-9a-fA-F]{32}", query):
         conditions.append("md5_reported=?")
         params.append(query.lower())
@@ -214,14 +253,14 @@ def search(q="", title="", author="", offset=0, limit=40):
             db.execute(
                 "attach database ? as m", (mapping.as_uri() + "?mode=ro&immutable=1",)
             )
-        records = []
+        records: list[dict[str, object]] = []
         for row in db.execute(
             "select * from books where "
             + " and ".join(conditions)
             + " order by rowid limit ? offset ?",
             [*params, limit, offset],
         ):
-            hit = dict(row)
+            hit: dict[str, object] = dict(row)
             hit["source_id"] = f"zlib3:{row['zlibrary_id']}"
             hit["md5"] = ""
             hit["isbns"] = json.loads(row["isbns"] or "[]") or []

@@ -4,12 +4,22 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
+from typing import TypedDict
 
 meta = json.loads(Path("source.json").read_text())
 files = [f for f in meta["siblings"] if f["rfilename"].endswith(".parquet")]
 
 
-def fetch(f):
+class FileDigest(TypedDict):
+    sha256: str
+
+
+class CatalogInput(TypedDict):
+    rfilename: str
+    lfs: FileDigest
+
+
+def fetch(f: CatalogInput) -> None:
     name = f["rfilename"]
     path = Path(name)
     path.parent.mkdir(exist_ok=True)

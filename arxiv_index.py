@@ -18,7 +18,7 @@ DB = ROOT / "arxiv.db"
 BASE = "https://huggingface.co/datasets/librarian-bots/arxiv-metadata-snapshot/resolve"
 
 
-def fetch(folder, revision, name, digest):
+def fetch(folder: Path, revision: str, name: str, digest: str) -> Path:
     path = folder / Path(name).name
     subprocess.run(
         [
@@ -41,7 +41,7 @@ def fetch(folder, revision, name, digest):
     return path
 
 
-def build():
+def build() -> None:
     import duckdb
 
     if DB.exists():
@@ -64,7 +64,7 @@ def build():
             """)
             with ThreadPoolExecutor(3) as pool:
 
-                def get(item):
+                def get(item: tuple[str, str]) -> Path:
                     path = fetch(folder, manifest["revision"], *item)
                     output = path.with_suffix(".slim")
                     with closing(
@@ -97,7 +97,8 @@ def build():
         target.rename(DB)
 
 
-def search(q="", title="", author="", offset=0, limit=40):
+def search(q: str = "", title: str = "", author: str = "", offset: int = 0,
+           limit: int = 40) -> list[dict[str, object]]:
     """AND across indexed tokens, with optional prefixes or an exact arXiv ID."""
     query = q.strip()
     match = re.fullmatch(
@@ -106,7 +107,7 @@ def search(q="", title="", author="", offset=0, limit=40):
         re.IGNORECASE,
     )
     predicates = []
-    params = []
+    params: list[str] = []
     if match:
         predicates.append("p.id = ?")
         params.append(match[1])

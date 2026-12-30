@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 
-def verify(path, btih):
+def verify(path: Path, btih: str) -> bytes:
     output = subprocess.check_output(
         ["aria2c", "--no-conf", "--show-files=true", str(path.resolve())],
         env={**os.environ, "LC_ALL": "C"},
@@ -20,7 +20,7 @@ def verify(path, btih):
     return output
 
 
-def retrieve(btih, folder, name, peers=False):
+def retrieve(btih: str, folder: Path, name: str, peers: bool = False) -> Path:
     if not re.fullmatch("[a-f0-9]{40}", btih):
         raise ValueError("Invalid infohash")
     folder.mkdir(exist_ok=True)
