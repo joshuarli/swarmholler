@@ -13,7 +13,7 @@ import sys
 import tempfile
 import time
 
-from benchmarks import compact_metadata as compact
+import metadata_compact as compact
 import metadata_core as core
 from metadata import snapshot
 from native_aa import publish_database

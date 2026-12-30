@@ -74,6 +74,50 @@ Only streamed inputs are budgeted. Account separately for any retained
 downloads. Neither command starts a wider crawl. The legacy sync below
 uses a different profile and has its own admission checks.
 
+## Full metadata catalog
+
+`metadata_sync.py` streams all 36 pinned raw shards of the February 2026
+snapshot into independent compact segments in `metadata-full/`. It verifies
+each compressed shard against its pinned SHA-256 and row count, builds the
+searchable segment in bounded memory, and publishes it atomically. No
+decompressed JSON or compressed shard is stored. Interrupted shards leave no
+published segment; reruns skip verified segments and continue.
+
+The forecast comes from the 10,000-row-per-shard sample. Admission requires
+space for the projected remaining segments, a 20 GiB reserve, and an 8 GiB
+bounded scratch allowance. Check the current projection and free space first:
+
+```sh
+python3 metadata_sync.py check-space
+python3 metadata_sync.py status
+```
+
+To begin downloading and building, run one shard first or run the whole queue:
+
+```sh
+python3 metadata_sync.py download --limit 1
+python3 metadata_sync.py download
+```
+
+The download streams raw gzip shards over HTTPS from the pinned raw revision,
+retries bounded transient failures, and stops before a shard if free space no
+longer covers the projection, reserve, and scratch allowance. `--family` and
+`--shard` select a subset. If shards are already on disk, pass `--inputs PATH`
+with `COLLECTION/COLLECTION__SHARD.json.gz` or flat files; local inputs are
+verified and never deleted. `--max-segment-bytes` overrides the per-shard
+SQLite cap.
+
+After download, search installed compact segments offline:
+
+```sh
+python3 metadata_sync.py search oclc:22366642
+python3 metadata_sync.py search --title quantum --author smith --limit 20
+```
+
+The separate `metadata_core.py` slice above remains unchanged. The full
+catalog starts empty and reports per-shard coverage and byte projections in
+`metadata_sync.py status`.
+
 ## Import Anna’s Archive metadata
 
 Install aria2 for these steps. The tables and shard commands join a public BitTorrent swarm. Peers can see your IP address and the release infohash. The client can upload pieces during the transfer.

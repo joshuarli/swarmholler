@@ -33,7 +33,9 @@ class Partition(TypedDict):
     name: str
     collection: str
     rows: int
+    bytes: int
     sha256: str
+    parquet_parts: int
 
 
 class Snapshot(TypedDict):

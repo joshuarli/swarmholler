@@ -108,10 +108,13 @@ class Slice(unittest.TestCase):
         self.assertEqual(catalog.install(path, family), 35)
 
     def test_prefix_validation(self):
-        for family, shard, sha256 in (("unknown", 0, "0" * 64), ("aarecords", 12, "0" * 64),
-                                      ("aarecords", True, "0" * 64), ("aarecords", 0, "0" * 63)):
+        for family, shard, sha256, rows in (
+            ("unknown", 0, "0" * 64, 1), ("aarecords", 12, "0" * 64, 1),
+            ("aarecords", True, "0" * 64, 1), ("aarecords", 0, "0" * 63, 1),
+            ("aarecords", 0, "0" * 64, 0), ("aarecords", 0, "0" * 64, True),
+        ):
             with self.assertRaises(ValueError):
-                catalog.Prefix(family, shard, sha256)
+                catalog.Prefix(family, shard, sha256, rows)
 
     def test_search_segments_keep_shard_provenance(self):
         family = catalog.FAMILIES[0]
@@ -124,7 +127,7 @@ class Slice(unittest.TestCase):
         payload = gzip.compress(("\n".join(lines) + "\n").encode())
         path = self.root / "shard1.gz"
         path.write_bytes(payload)
-        prefix = catalog.Prefix(family, 1, hashlib.sha256(payload).hexdigest())
+        prefix = catalog.Prefix(family, 1, hashlib.sha256(payload).hexdigest(), catalog.PREFIX_ROWS)
         destination = self.root / "shard1.db"
         self.assertEqual(catalog.install_prefix(path, prefix, destination), catalog.PREFIX_ROWS)
         segments = [(catalog.segment(family), catalog.pinned(family)), (destination, prefix)]

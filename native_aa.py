@@ -449,7 +449,8 @@ def build_shard(path: Path, digest: str, max_db_bytes: int | None, min_free_byte
 
 
 def publish_database(dest: Path, max_db_bytes: int | None, min_free_bytes: int,
-                     build: Callable[[sqlite3.Connection], int]) -> int:
+                     build: Callable[[sqlite3.Connection], int],
+                     page_size: int | None = None) -> int:
     """Build and verify privately on the destination volume, then link without replacement."""
     def check_space(required: int) -> None:
         if required and shutil.disk_usage(dest.parent).free < required:
@@ -460,9 +461,13 @@ def publish_database(dest: Path, max_db_bytes: int | None, min_free_bytes: int,
         target = Path(folder) / "build.db"
         with closing(sqlite3.connect(target)) as db:
             db.executescript("PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; PRAGMA cache_size=-393216;")
+            if page_size is not None:
+                if type(page_size) is not int or page_size < 512:
+                    raise ValueError("Invalid SQLite page size")
+                db.execute(f"PRAGMA page_size={page_size}")
             if max_db_bytes is not None:
-                page_size = db.execute("PRAGMA page_size").fetchone()[0]
-                pages = max_db_bytes // page_size
+                effective_page_size = db.execute("PRAGMA page_size").fetchone()[0]
+                pages = max_db_bytes // effective_page_size
                 if not pages:
                     raise ValueError("Database budget cannot hold even one SQLite page")
                 effective = db.execute(f"PRAGMA max_page_count={pages}").fetchone()[0]

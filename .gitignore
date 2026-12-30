@@ -3,6 +3,7 @@ __pycache__/
 *.db*
 *.log
 *.gz
+metadata-full/
 data/
 scry-*.txt
 .DS_Store

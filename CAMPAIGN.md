@@ -18,7 +18,12 @@ Make the largest practical local catalog fit on a laptop with very limited free 
   extends the 32-row layout to 360,000 rows across all 36 shards. The
   [receipt](benchmarks/metadata-strata.json) verifies every field, posting
   and ordered search and projects 246.0 GiB remaining, with prefix-only
-  sampling, a direct bounded builder and latency qualification still open.
+  sampling and latency qualification still open.
+- [Direct full-shard metadata building](benchmarks/metadata.md#direct-full-shard-builder)
+  streams pinned raw shards into schema v3 compact segments with bounded
+  scratch and atomic publication. `metadata_sync.py` provides space
+  admission, one-shard-at-a-time download/build/resume and offline search;
+  no full shard has been downloaded or qualified yet.
 - The [installed metadata slice](benchmarks/metadata-slice.json) exercises
   publication, replay, offline search and disk admission on three 10k prefixes.
   The remaining crawl exceeds available space.

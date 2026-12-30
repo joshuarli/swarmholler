@@ -9,7 +9,7 @@ import shutil
 import sqlite3
 import sys
 
-from benchmarks import compact_metadata as compact
+import metadata_compact as compact
 from benchmarks.qualify_compact import QUERIES, digest
 from catalog_types import json_object, text_field
 import metadata_core as core

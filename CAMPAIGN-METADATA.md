@@ -1,9 +1,11 @@
 # Campaign: Metadata Completeness and Succinct Catalog
 
 Status: 30,000 core rows installed and qualified on December 30, 2026.
-A 360,000-row stratified shard sample qualifies the compact layout.
-The owner cleared local processing, transfer and compute. Further crawling
-is held on projected space. [Density](CAMPAIGN.md) shares the storage work.
+A 360,000-row stratified shard sample qualifies the compact layout, and the
+direct streaming builder and per-shard downloader are ready; no full shard
+has been downloaded yet. The owner cleared local processing, transfer and
+compute. Further crawling is held on projected space. [Density](CAMPAIGN.md)
+shares the storage work.
 Scope remains bibliographic metadata only, excluding payload acquisition,
 access-control bypass and retrieval or transport changes.
 
@@ -22,8 +24,16 @@ access-control bypass and retrieval or transport changes.
   2,806,046 exact postings, 4,336,039 text postings and 20 ordered searches
   matched the reference. The sample occupies 97.88 MiB allocated and
   projects 246.0 GiB remaining, leaving 30.2 GiB above the 20 GiB reserve
-  and staging at 296.3 GiB free. Prefix-only sampling, a direct bounded
-  builder and latency qualification still preclude admission.
+  and staging at 296.3 GiB free. Prefix-only sampling and latency
+  qualification still preclude admission.
+- [Direct full-shard builder](benchmarks/metadata.md#direct-full-shard-builder)
+  and the [full download guide](GUIDE.md#full-metadata-catalog) implement
+  schema v3 compact segments from forward-only gzip streams, with pinned
+  checksum and row checks, bounded posting-run scratch, split large postings
+  and atomic publication. `metadata_sync.py` checks projected space,
+  downloads or reads one raw shard at a time, resumes completed segments and
+  searches the installed catalog. No full shard has been downloaded; latency
+  and full-shard qualification remain before promotion.
 - [Vertical slice](benchmarks/metadata-slice.json) and [usage](GUIDE.md#offline-metadata-slice)
   cover three independently sealed prefixes in the primary checkout. Replaying
   install verified every exact posting and preserved all three files. Fresh
@@ -39,11 +49,12 @@ access-control bypass and retrieval or transport changes.
   and [paired sample](benchmarks/metadata-sample.json) cover all three families.
   Projection loses identifier claims. The earlier component sums
   project to 371 GiB on a host with 238 GiB free. Keep the legacy catalog.
-- M0–M1 remain open for full raw checksums, production row accounting and
-  a direct bounded builder; the stratified 10,000-per-shard sample is
-  qualified. M2–M3 need a promoted layout and differential, durability,
-  latency and cross-platform qualification. M4 integration is limited to
-  the three prefixes. No additional approval is needed for local work.
+- M0–M1 remain open for full raw checksums and production row accounting;
+  the stratified 10,000-per-shard sample and direct bounded builder are in
+  place. M2–M3 need a promoted layout and differential, durability, latency
+  and cross-platform qualification. M4 integration is limited to the three
+  prefixes and the new full-catalog path. No additional approval is needed
+  for local work.
 
 ## North star
 

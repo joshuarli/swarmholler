@@ -52,11 +52,13 @@ class Prefix:
     family: str
     shard: int
     sha256: str
+    rows: int = PREFIX_ROWS
 
     def __post_init__(self) -> None:
         if (self.family not in FAMILIES or type(self.shard) is not int
                 or not 0 <= self.shard < 12
-                or not re.fullmatch(r"[0-9a-f]{64}", self.sha256)):
+                or not re.fullmatch(r"[0-9a-f]{64}", self.sha256)
+                or type(self.rows) is not int or self.rows < 1):
             raise ValueError("Invalid metadata prefix")
 
     @property
@@ -69,13 +71,13 @@ class Prefix:
 
 
 def pinned(family: str) -> Prefix:
-    return Prefix(family, 0, PREFIX_SHA256[family])
+    return Prefix(family, 0, PREFIX_SHA256[family], PREFIX_ROWS)
 
 
 def receipt(db: sqlite3.Connection, prefix: Prefix) -> str:
     rows = db.execute("SELECT family,prefix_sha256,accepted,display_sha256 FROM receipt LIMIT 2").fetchall()
     if (db.execute("PRAGMA user_version").fetchone() != (1,) or len(rows) != 1 or
-            rows[0][:3] != (prefix.key, prefix.sha256, PREFIX_ROWS)):
+            rows[0][:3] != (prefix.key, prefix.sha256, prefix.rows)):
         raise ValueError(f"Unexpected metadata segment for {prefix.family}")
     return str(rows[0][3])
 
@@ -85,7 +87,7 @@ def records(path: Path, prefix: Prefix) -> Iterator[Core]:
         if digest != prefix.sha256:
             raise ValueError(f"Wrong metadata prefix for {prefix.family}")
         with gzip.GzipFile(fileobj=source) as stream:
-            for line in range(1, PREFIX_ROWS + 1):
+            for line in range(1, prefix.rows + 1):
                 raw = stream.readline(MAX_RECORD_BYTES + 1)
                 if len(raw) > MAX_RECORD_BYTES or not raw.endswith(b"\n"):
                     raise ValueError(f"Missing or oversized {prefix.family} line {line}")
@@ -93,15 +95,15 @@ def records(path: Path, prefix: Prefix) -> Iterator[Core]:
         verify_unchanged(source, before)
 
 
-def block(db: sqlite3.Connection, number: int) -> list[bytes]:
+def block(db: sqlite3.Connection, number: int, rows: int = PREFIX_ROWS) -> list[bytes]:
     entry = db.execute("SELECT payload FROM blocks WHERE number=? AND length(payload)<=?",
                        (number, BLOCK_LIMIT * 2)).fetchone()
     if entry is None:
         raise ValueError("Missing or oversized metadata block")
-    rows = unpack_display(entry[0], BLOCK_LIMIT).split(b"\n")
-    if len(rows) != min(BLOCK_ROWS, PREFIX_ROWS - number * BLOCK_ROWS):
+    result = unpack_display(entry[0], BLOCK_LIMIT).split(b"\n")
+    if len(result) != min(BLOCK_ROWS, rows - number * BLOCK_ROWS):
         raise ValueError("Incorrect metadata block length")
-    return rows
+    return result
 
 
 def decode(origin: Coordinate, encoded: bytes) -> Core:
@@ -123,8 +125,8 @@ def verify(db: sqlite3.Connection, prefix: Prefix) -> None:
     db.execute("CREATE VIRTUAL TABLE temp.expected USING fts5vocab(temp,reference,instance)")
     db.execute("CREATE VIRTUAL TABLE temp.actual USING fts5vocab(main,terms,instance)")
     claims = 0
-    for number in range((PREFIX_ROWS + BLOCK_ROWS - 1) // BLOCK_ROWS):
-        for line, encoded in enumerate(block(db, number), number * BLOCK_ROWS + 1):
+    for number in range((prefix.rows + BLOCK_ROWS - 1) // BLOCK_ROWS):
+        for line, encoded in enumerate(block(db, number, prefix.rows), number * BLOCK_ROWS + 1):
             digest.update(encoded + b"\n")
             row = decode(prefix.origin(line), encoded)
             db.execute("INSERT INTO reference(rowid,title,author) VALUES(?,?,?)",
@@ -168,15 +170,15 @@ def install_prefix(path: Path, prefix: Prefix, dest: Path) -> int:
             digest.update(pending[-1] + b"\n")
             if sum(map(len, pending)) + len(pending) - 1 > BLOCK_LIMIT:
                 raise ValueError("Metadata block exceeds decode limit")
-            if len(pending) == BLOCK_ROWS or line == PREFIX_ROWS:
+            if len(pending) == BLOCK_ROWS or line == prefix.rows:
                 db.execute("INSERT INTO blocks VALUES(?,?)",
                            ((line - 1) // BLOCK_ROWS, zlib.compress(b"\n".join(pending), 3)))
                 pending.clear()
         db.execute("INSERT INTO terms(terms) VALUES('integrity-check')")
         db.execute("INSERT INTO receipt VALUES(?,?,?,?)",
-                   (prefix.key, prefix.sha256, digest.hexdigest(), PREFIX_ROWS))
+                   (prefix.key, prefix.sha256, digest.hexdigest(), prefix.rows))
         verify(db, prefix)
-        return PREFIX_ROWS
+        return prefix.rows
 
     return publish_database(dest, SEGMENT_LIMIT, RESERVE, build)
 
@@ -220,7 +222,8 @@ def query_parts(q: str) -> tuple[str, tuple[str, str, str] | None]:
     return term, None
 
 
-def matches(db: sqlite3.Connection, q: str, title: str, author: str, limit: int) -> Iterator[int]:
+def matches(db: sqlite3.Connection, q: str, title: str, author: str, limit: int,
+            rows: int = PREFIX_ROWS) -> Iterator[int]:
     term, exact = query_parts(q)
     sql = ""
     params: list[str | int] = []
@@ -236,7 +239,7 @@ def matches(db: sqlite3.Connection, q: str, title: str, author: str, limit: int)
         params.append(expression)
     if sql:
         for (line,) in db.execute(sql + " ORDER BY 1 LIMIT ?", [*params, limit]):
-            if not isinstance(line, int) or not 1 <= line <= PREFIX_ROWS:
+            if not isinstance(line, int) or not 1 <= line <= rows:
                 raise ValueError("Invalid metadata posting")
             yield line
 
@@ -258,13 +261,13 @@ def search_segments(segments: list[tuple[Path, Prefix]], q: str, title: str, aut
             receipt(db, prefix)
             number = -1
             rows: list[bytes] = []
-            for line in matches(db, q, title, author, limit + offset - len(results)):
+            for line in matches(db, q, title, author, limit + offset - len(results), prefix.rows):
                 if offset:
                     offset -= 1
                     continue
                 index, local = divmod(line - 1, BLOCK_ROWS)
                 if index != number:
-                    rows = block(db, index)
+                    rows = block(db, index, prefix.rows)
                     number = index
                 row = decode(prefix.origin(line), rows[local])
                 results.append(hit(row))

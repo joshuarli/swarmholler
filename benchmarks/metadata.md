@@ -162,11 +162,12 @@ whichever is larger, scaled to remaining lines. At 294.6 GiB free the
 32-row layout would leave about 16 GiB above the reserve and staging
 allowance. The stratified sample below lowers the projected remaining
 crawl to 246.0 GiB. This is sensitive to source order, dictionary reuse
-and query fanout. No full shard has been converted. The builder currently
-holds a 10k prefix and one inverted index in memory and requires the
-reference databases. A direct bounded builder and latency qualification
-are needed before using this estimate for admission. The live catalog and
-its space check remain unchanged.
+and query fanout. No full shard has been converted. The earlier shadow
+builder held a 10k prefix and one inverted index in memory and required
+the reference databases; the direct bounded builder below removes those
+limits for full shards. Latency and full-shard qualification remain before
+using the estimate as a guarantee rather than a forecast. The live slice
+catalog and its space check remain unchanged.
 
 From the primary checkout with the [slice installed](../GUIDE.md#offline-metadata-slice)
 and Python 3.15.1, run the following. The first command retains the 32-row
@@ -177,6 +178,37 @@ two larger-block trials after measurement. It never downloads records.
 .venv/bin/python -m benchmarks.qualify_compact
 .venv/bin/python -c 'from benchmarks.qualify_compact import ROOT, compact; print(compact.search(ROOT, "oclc:22366642", limit=1))'
 ```
+
+## Direct full-shard builder
+
+[metadata_compact.py](../metadata_compact.py) builds schema v3 segments
+directly from a forward-only gzip stream without a reference SQLite
+database or a decompressed input file. It authenticates the compressed
+SHA-256 and row count, trains a bounded display dictionary, writes zstd
+display blocks, spools sorted posting runs through a bounded memory buffer,
+merges them into size-bounded chunks with split large posting lists, and
+publishes atomically with 1 KiB SQLite pages. A replay verifies the existing
+segment without reading its input. The old v2 prefix files remain readable
+for comparison.
+
+[metadata_sync.py](../metadata_sync.py) and the
+[full catalog guide](../GUIDE.md#full-metadata-catalog) expose status,
+space admission, streaming download/build, and search for the 36 pinned
+raw shards. Admission budgets the 246.0 GiB forecast, a 20 GiB reserve and
+an 8 GiB scratch allowance; each shard has a SQLite byte cap and the
+scratch directory is charged against its limit. The 10k reference builds
+peaked at 0.48–1.25 MiB of compressed posting-run scratch per sample; the
+metadata-only sample peaked at 0.48 MiB, extrapolating to roughly 5.4 GiB
+at full shard scale before merge overhead. No full shard has been
+downloaded or built yet, so the 8 GiB allowance and 246.0 GiB output are
+staging forecasts rather than full-shard qualification.
+
+Posting chunks are capped at 4 MiB decoded and 128 keys, with a single
+large posting list split into ordered parts. A 10,050-row streaming
+segment matched the SQLite reference across pagination, Unicode, exact
+claims, prefix queries and a split-posting case; rebuilding the same
+stream produced identical segment bytes. Full-shard latency, cold reads,
+Linux musl and interruption-at-scale checks remain open.
 
 ## Stratified shard sample
 
