@@ -77,15 +77,20 @@ uses a different profile and has its own admission checks.
 ## Full metadata catalog
 
 `metadata_sync.py` streams all 36 pinned raw shards of the February 2026
-snapshot into independent compact segments in `metadata-full/`. It verifies
-each compressed shard against its pinned SHA-256 and row count, builds the
-searchable segment in bounded memory, and publishes it atomically. No
-decompressed JSON or compressed shard is stored. Interrupted shards leave no
+snapshot into independent compact segments in `metadata-full/`. It stages one
+compressed shard at a time under `metadata-full/.downloads/`, verifies each
+compressed shard against its pinned SHA-256 and row count, builds the
+searchable segment in bounded memory, and publishes it atomically. The staged
+shard is removed after publication; no decompressed JSON is stored.
+Interrupted or dropped transfers resume with HTTP range requests, and a
+completed staged shard survives a failed build so a rerun does not download it
+again. Corrupt staged files are discarded. Interrupted shards leave no
 published segment; reruns skip verified segments and continue.
 
 The forecast comes from the 10,000-row-per-shard sample. Admission requires
-space for the projected remaining segments, a 20 GiB reserve, and an 8 GiB
-bounded scratch allowance. Check the current projection and free space first:
+space for the projected remaining segments, a 20 GiB reserve, an 8 GiB
+bounded scratch allowance, and a staging allowance for the largest missing
+compressed shard. Check the current projection and free space first:
 
 ```sh
 python3 metadata_sync.py check-space
@@ -100,8 +105,11 @@ python3 metadata_sync.py download
 ```
 
 The download streams raw gzip shards over HTTPS from the pinned raw revision,
-retries bounded transient failures, and stops before a shard if free space no
-longer covers the projection, reserve, and scratch allowance. `--family` and
+resumes dropped connections from the staged byte offset, and retries transient
+failures with exponential backoff (unlimited by default; `--max-retries`
+bounds retries). Servers that ignore a range request restart that shard
+cleanly from byte zero. It stops before a shard if free space no longer
+covers the projection, reserve, scratch, and staging allowance. `--family` and
 `--shard` select a subset. If shards are already on disk, pass `--inputs PATH`
 with `COLLECTION/COLLECTION__SHARD.json.gz` or flat files; local inputs are
 verified and never deleted. `--max-segment-bytes` overrides the per-shard

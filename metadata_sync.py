@@ -1,16 +1,16 @@
 """Stream-download and qualify the full February 2026 metadata catalog."""
 
-from collections.abc import Callable, Generator
-from contextlib import closing, contextmanager
+from collections.abc import Callable
+from contextlib import closing
 import argparse
 import fcntl
+import hashlib
 import http.client
 import json
 import shutil
 import sqlite3
 import sys
 import time
-import typing
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -19,7 +19,6 @@ from catalog_types import json_object, object_fields, text_field
 import metadata
 import metadata_compact as compact
 import metadata_core as core
-from native_aa import ReadableBytes
 
 ROOT = Path(__file__).resolve().parent
 CATALOG = ROOT / "metadata-full"
@@ -32,9 +31,12 @@ RAW_BASE = (
 )
 RESERVE = core.RESERVE
 SCRATCH_LIMIT = 8 << 30
+STAGE_DIR = ".downloads"
+DOWNLOAD_CHUNK = 1 << 20
 BYTE_LOG_INTERVAL = 1 << 30
 ROW_LOG_INTERVAL = 5_000_000
-RETRY_DELAYS = (5, 15)
+RETRY_BASE_DELAY = 5
+RETRY_MAX_DELAY = 60
 
 
 def _shard(part: metadata.Partition) -> int:
@@ -65,6 +67,10 @@ def partition_prefix(part: metadata.Partition) -> core.Prefix:
 
 def segment_path(root: Path, part: metadata.Partition) -> Path:
     return root / (part["name"].removesuffix(".json.gz") + ".db")
+
+
+def staging_path(root: Path, part: metadata.Partition) -> Path:
+    return root / STAGE_DIR / (part["name"] + ".part")
 
 
 def source_url(part: metadata.Partition) -> str:
@@ -105,15 +111,19 @@ def status(root: Path = CATALOG) -> dict[str, object]:
         for family in metadata.FAMILIES
     }
     missing: list[str] = []
+    missing_staged: list[tuple[metadata.Partition, int]] = []
     installed_bytes = 0
     installed_rows = 0
     remaining = 0
+    staged_bytes = 0
     for part in partitions:
         family = part["collection"]
         key = (family, _shard(part))
         summary = families[family]
         summary["expected_rows"] += part["rows"]
         path = segment_path(root, part)
+        stage = staging_path(root, part)
+        staged = min(stage.stat().st_size, part["bytes"]) if stage.is_file() else 0
         if path.is_file():
             prefix = partition_prefix(part)
             try:
@@ -136,8 +146,11 @@ def status(root: Path = CATALOG) -> dict[str, object]:
             summary["projected_remaining_bytes"] += projection
             remaining += projection
             missing.append(part["name"])
+            missing_staged.append((part, staged))
+            staged_bytes += staged
+    staging = max((part["bytes"] - staged for part, staged in missing_staged), default=0)
     free = shutil.disk_usage(root if root.exists() else root.parent).free
-    required = remaining + RESERVE + SCRATCH_LIMIT
+    required = remaining + RESERVE + SCRATCH_LIMIT + staging
     expected_rows = sum(part["rows"] for part in partitions)
     return dict(
         snapshot=metadata.snapshot()["snapshot"],
@@ -150,6 +163,8 @@ def status(root: Path = CATALOG) -> dict[str, object]:
         installed_rows=installed_rows,
         installed_bytes=installed_bytes,
         projected_remaining_bytes=remaining,
+        staged_bytes=staged_bytes,
+        staging_bytes=staging,
         free_bytes=free,
         reserve_bytes=RESERVE,
         scratch_bytes=SCRATCH_LIMIT,
@@ -161,63 +176,141 @@ def status(root: Path = CATALOG) -> dict[str, object]:
     )
 
 
-class _ProgressReader:
-    def __init__(self, stream: ReadableBytes, total: int, interval: int,
-                 callback: Callable[[int, int], None] | None) -> None:
-        self.stream = stream
-        self.total = total
-        self.interval = interval
-        self.callback = callback
-        self.bytes = 0
-        self.reported = 0
-
-    def read(self, size: int, /) -> bytes:
-        if size < 0:
-            raise ValueError("Unbounded read is not supported")
-        chunk = self.stream.read(size)
-        self.bytes += len(chunk)
-        if self.callback is not None and self.bytes - self.reported >= self.interval:
-            self.reported = self.bytes
-            self.callback(self.bytes, self.total)
-        return chunk
+def _file_sha256(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-@contextmanager
-def open_source(part: metadata.Partition, inputs: Path | None,
-                timeout: int) -> Generator[ReadableBytes, None, None]:
-    if inputs is not None:
-        path = inputs / part["name"]
-        if not path.is_file():
-            path = inputs / part["collection"] / part["name"]
-        if not path.is_file():
-            raise ValueError(f"Missing local metadata input {part['name']} in {inputs}")
-        with path.open("rb") as stream:
-            yield stream
-        return
-    request = urllib.request.Request(
-        source_url(part),
-        headers={"User-Agent": "swarmholler-metadata/1", "Accept-Encoding": "identity"},
-    )
+def _parse_content_range(value: str) -> tuple[int, int, int]:
+    unit, _, spec = value.strip().partition(" ")
+    if unit != "bytes":
+        raise ValueError("Unsupported Content-Range unit")
+    span, sep, total_text = spec.partition("/")
+    if not sep or not total_text.isdecimal():
+        raise ValueError("Invalid Content-Range")
+    start_text, dash, end_text = span.partition("-")
+    if not dash or not start_text.isdecimal() or not end_text.isdecimal():
+        raise ValueError("Invalid Content-Range")
+    start, end, total = int(start_text), int(end_text), int(total_text)
+    if not 0 <= start <= end < total:
+        raise ValueError("Invalid Content-Range")
+    return start, end, total
+
+
+def _download_range(part: metadata.Partition, path: Path, offset: int, timeout: int,
+                    byte_progress: Callable[[int, int], None] | None) -> None:
+    expected = part["bytes"]
+    headers = {"User-Agent": "swarmholler-metadata/1", "Accept-Encoding": "identity"}
+    if offset:
+        headers["Range"] = f"bytes={offset}-"
+    request = urllib.request.Request(source_url(part), headers=headers)
     with urllib.request.urlopen(request, timeout=timeout) as response:
+        status_code = getattr(response, "status", 200)
+        if offset and status_code == 206:
+            raw_range = response.headers.get("Content-Range")
+            if raw_range is None:
+                raise ValueError(f"Missing Content-Range for {part['name']}")
+            start, end, total = _parse_content_range(raw_range)
+            if (start, end, total) != (offset, expected - 1, expected):
+                raise ValueError(
+                    f"Unexpected Content-Range for {part['name']}: {raw_range}"
+                )
+            mode = "ab"
+        elif status_code == 200:
+            if offset:
+                offset = 0
+            mode = "wb"
+        else:
+            raise ValueError(f"Unexpected HTTP status for {part['name']}: {status_code}")
         length = response.headers.get("Content-Length")
-        if length is not None and int(length) != part["bytes"]:
+        remaining = expected - offset
+        if length is not None and (not length.isdecimal() or int(length) != remaining):
             raise ValueError(
-                f"Unexpected Content-Length for {part['name']}: {length} != {part['bytes']}"
+                f"Unexpected Content-Length for {part['name']}: {length} != {remaining}"
             )
-        yield typing.cast(ReadableBytes, response)
+        written = offset
+        reported = offset - (offset % BYTE_LOG_INTERVAL)
+        with path.open(mode) as target:
+            while True:
+                chunk = response.read(DOWNLOAD_CHUNK)
+                if not chunk:
+                    break
+                if written + len(chunk) > expected:
+                    raise ValueError(
+                        f"Metadata download for {part['name']} exceeded {expected} bytes"
+                    )
+                target.write(chunk)
+                written += len(chunk)
+                if byte_progress is not None and written - reported >= BYTE_LOG_INTERVAL:
+                    reported = written - (written % BYTE_LOG_INTERVAL)
+                    byte_progress(written, expected)
+        if written < expected:
+            raise EOFError(f"Truncated download for {part['name']}: {written}/{expected} bytes")
 
 
-def download_shard(part: metadata.Partition, root: Path = CATALOG, inputs: Path | None = None,
-                   *, timeout: int = 120, max_segment_bytes: int | None = None,
-                   row_progress: Callable[[int], None] | None = None,
-                   byte_progress: Callable[[int, int], None] | None = None) -> int:
-    prefix = partition_prefix(part)
-    destination = segment_path(root, part)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    if destination.exists():
-        with closing(sqlite3.connect(destination.as_uri() + "?mode=ro", uri=True)) as db:
-            compact.verify_segment(db, prefix)
-        return 0
+def _retryable(error: BaseException) -> bool:
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code in (408, 425, 429, 500, 502, 503, 504)
+    return isinstance(error, (urllib.error.URLError, TimeoutError, ConnectionError,
+                              http.client.HTTPException, EOFError))
+
+
+def fetch_remote(part: metadata.Partition, path: Path, *, timeout: int,
+                 max_retries: int | None = None,
+                 byte_progress: Callable[[int, int], None] | None = None,
+                 log: Callable[[str], None] | None = None) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    expected = part["bytes"]
+    initial = path.stat().st_size if path.exists() else 0
+    if initial > expected:
+        path.unlink()
+        initial = 0
+    if log is not None and 0 < initial < expected:
+        log(f"Resuming {part['name']} at {initial / 2**30:.1f}/{expected / 2**30:.1f} GiB")
+    failures = 0
+    while True:
+        offset = path.stat().st_size if path.exists() else 0
+        if offset > expected:
+            path.unlink()
+            offset = 0
+        try:
+            if offset == expected:
+                if _file_sha256(path) == part["sha256"]:
+                    return
+                path.unlink()
+                raise ValueError(f"Downloaded metadata SHA-256 does not match for {part['name']}")
+            _download_range(part, path, offset, timeout, byte_progress)
+        except (OSError, ValueError, EOFError, http.client.HTTPException) as exc:
+            reset = False
+            if isinstance(exc, urllib.error.HTTPError) and exc.code == 416:
+                path.unlink(missing_ok=True)
+                reset = True
+            if not (reset or _retryable(exc)):
+                raise
+            failures += 1
+            if max_retries is not None and failures > max_retries:
+                raise
+            delay = min(RETRY_MAX_DELAY, RETRY_BASE_DELAY * 2 ** min(failures - 1, 4))
+            if log is not None:
+                current = path.stat().st_size if path.exists() else 0
+                log(
+                    f"Retrying {part['name']} at {current / 2**30:.1f}/"
+                    f"{expected / 2**30:.1f} GiB in {delay}s after {type(exc).__name__}"
+                )
+            time.sleep(delay)
+
+
+def _local_path(part: metadata.Partition, inputs: Path) -> Path:
+    path = inputs / part["name"]
+    if not path.is_file():
+        path = inputs / part["collection"] / part["name"]
+    if not path.is_file():
+        raise ValueError(f"Missing local metadata input {part['name']} in {inputs}")
+    return path
+
+
+def _segment_cap(part: metadata.Partition, root: Path,
+                 max_segment_bytes: int | None) -> int:
     key = (part["collection"], _shard(part))
     projected = projections()[key]
     free = shutil.disk_usage(root).free
@@ -229,13 +322,47 @@ def download_shard(part: metadata.Partition, root: Path = CATALOG, inputs: Path 
     cap = default_cap if max_segment_bytes is None else max_segment_bytes
     if cap <= 0:
         raise ValueError("Segment byte limit must be positive")
-    cap = min(cap, available)
-    with open_source(part, inputs, timeout) as source:
-        stream = _ProgressReader(source, part["bytes"], BYTE_LOG_INTERVAL, byte_progress)
-        return compact.import_stream(
-            stream, prefix, destination, max_db_bytes=cap, min_free_bytes=minimum_free,
-            scratch_limit=SCRATCH_LIMIT, progress=row_progress,
+    return min(cap, available)
+
+
+def download_shard(part: metadata.Partition, root: Path = CATALOG, inputs: Path | None = None,
+                   *, timeout: int = 120, max_segment_bytes: int | None = None,
+                   max_retries: int | None = None,
+                   row_progress: Callable[[int], None] | None = None,
+                   byte_progress: Callable[[int, int], None] | None = None,
+                   log: Callable[[str], None] | None = None) -> int:
+    prefix = partition_prefix(part)
+    destination = segment_path(root, part)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.exists():
+        with closing(sqlite3.connect(destination.as_uri() + "?mode=ro", uri=True)) as db:
+            compact.verify_segment(db, prefix)
+        return 0
+    stage: Path | None = None
+    if inputs is not None:
+        source_path = _local_path(part, inputs)
+        size = source_path.stat().st_size
+        if size != part["bytes"]:
+            raise ValueError(
+                f"Unexpected local metadata size for {part['name']}: {size} != {part['bytes']}"
+            )
+    else:
+        stage = staging_path(root, part)
+        fetch_remote(part, stage, timeout=timeout, max_retries=max_retries,
+                     byte_progress=byte_progress, log=log)
+        source_path = stage
+    cap = _segment_cap(part, root, max_segment_bytes)
+    if log is not None:
+        log(f"Building {part['name']}")
+    with source_path.open("rb") as source:
+        count = compact.import_stream(
+            source, prefix, destination, max_db_bytes=cap,
+            min_free_bytes=RESERVE + SCRATCH_LIMIT, scratch_limit=SCRATCH_LIMIT,
+            progress=row_progress,
         )
+    if stage is not None:
+        stage.unlink(missing_ok=True)
+    return count
 
 
 def _default_log(message: str) -> None:
@@ -248,14 +375,10 @@ def _clear_staging(root: Path) -> None:
             shutil.rmtree(path)
 
 
-def _retryable(error: BaseException) -> bool:
-    return isinstance(error, (urllib.error.URLError, TimeoutError, ConnectionError,
-                              http.client.HTTPException, EOFError))
-
-
 def download(*, root: Path = CATALOG, inputs: Path | None = None,
              limit: int | None = None, family: str | None = None, shard: int | None = None,
              timeout: int = 120, max_segment_bytes: int | None = None,
+             max_retries: int | None = None,
              log: Callable[[str], None] | None = _default_log) -> list[str]:
     if limit is not None and limit < 1:
         raise ValueError("Limit must be positive")
@@ -265,6 +388,8 @@ def download(*, root: Path = CATALOG, inputs: Path | None = None,
         raise ValueError("Metadata shard must be between 0 and 11")
     if timeout < 1:
         raise ValueError("Timeout must be positive")
+    if max_retries is not None and max_retries < 0:
+        raise ValueError("Max retries must be nonnegative")
     root.mkdir(parents=True, exist_ok=True)
     with (root / ".sync.lock").open("a+") as lock:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -285,7 +410,7 @@ def download(*, root: Path = CATALOG, inputs: Path | None = None,
             if not report["fits"]:
                 raise OSError(
                     f"Paused before {part['name']}: need {report['required_bytes']} bytes "
-                    f"free including reserve and scratch, have {report['free_bytes']}"
+                    f"free including reserve, scratch and staging, have {report['free_bytes']}"
                 )
             if log is not None:
                 log(f"Preparing {part['name']}")
@@ -301,23 +426,11 @@ def download(*, root: Path = CATALOG, inputs: Path | None = None,
                 if log is not None:
                     log(f"{name}: {done / 2**30:.1f}/{total / 2**30:.1f} GiB downloaded")
 
-            attempts = 1 if inputs is not None else len(RETRY_DELAYS) + 1
-            count = 0
-            for attempt in range(attempts):
-                try:
-                    count = download_shard(
-                        part, root, inputs, timeout=timeout,
-                        max_segment_bytes=max_segment_bytes,
-                        row_progress=row_progress, byte_progress=byte_progress,
-                    )
-                    break
-                except (OSError, ValueError, EOFError, sqlite3.Error) as exc:
-                    if attempt + 1 >= attempts or not _retryable(exc):
-                        raise
-                    delay = RETRY_DELAYS[attempt]
-                    if log is not None:
-                        log(f"Retrying {part['name']} in {delay}s after {type(exc).__name__}")
-                    time.sleep(delay)
+            count = download_shard(
+                part, root, inputs, timeout=timeout,
+                max_segment_bytes=max_segment_bytes, max_retries=max_retries,
+                row_progress=row_progress, byte_progress=byte_progress, log=log,
+            )
             if count:
                 completed.append(part["name"])
                 if log is not None:
@@ -358,6 +471,7 @@ if __name__ == "__main__":
     download_action.add_argument("--shard", type=int)
     download_action.add_argument("--timeout", type=int, default=120)
     download_action.add_argument("--max-segment-bytes", type=int)
+    download_action.add_argument("--max-retries", type=int)
     search_action = actions.add_parser("search")
     search_action.add_argument("terms", nargs="*")
     search_action.add_argument("--title", default="")
@@ -375,7 +489,8 @@ if __name__ == "__main__":
         elif args.action == "download":
             completed = download(root=args.root, inputs=args.inputs, limit=args.limit,
                                  family=args.family, shard=args.shard, timeout=args.timeout,
-                                 max_segment_bytes=args.max_segment_bytes)
+                                 max_segment_bytes=args.max_segment_bytes,
+                                 max_retries=args.max_retries)
             print(json.dumps({"completed": completed}, indent=2))
         else:
             rows = search(" ".join(args.terms), args.title, args.author, args.offset,

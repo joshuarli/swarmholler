@@ -22,8 +22,9 @@ Make the largest practical local catalog fit on a laptop with very limited free 
 - [Direct full-shard metadata building](benchmarks/metadata.md#direct-full-shard-builder)
   streams pinned raw shards into schema v3 compact segments with bounded
   scratch and atomic publication. `metadata_sync.py` provides space
-  admission, one-shard-at-a-time download/build/resume and offline search;
-  no full shard has been downloaded or qualified yet.
+  admission, one-shard-at-a-time staged download with range resume and
+  retries, build recovery, completed-segment resume and offline search; no
+  full shard has been downloaded or qualified yet.
 - The [installed metadata slice](benchmarks/metadata-slice.json) exercises
   publication, replay, offline search and disk admission on three 10k prefixes.
   The remaining crawl exceeds available space.

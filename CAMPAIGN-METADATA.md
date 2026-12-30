@@ -30,10 +30,12 @@ access-control bypass and retrieval or transport changes.
   and the [full download guide](GUIDE.md#full-metadata-catalog) implement
   schema v3 compact segments from forward-only gzip streams, with pinned
   checksum and row checks, bounded posting-run scratch, split large postings
-  and atomic publication. `metadata_sync.py` checks projected space,
-  downloads or reads one raw shard at a time, resumes completed segments and
-  searches the installed catalog. No full shard has been downloaded; latency
-  and full-shard qualification remain before promotion.
+  and atomic publication. `metadata_sync.py` checks projected space, stages
+  one raw shard at a time with range-resumable downloads, retries transient
+  failures, retains a completed stage across build failures, resumes
+  completed segments and searches the installed catalog. No full shard has
+  been downloaded; latency and full-shard qualification remain before
+  promotion.
 - [Vertical slice](benchmarks/metadata-slice.json) and [usage](GUIDE.md#offline-metadata-slice)
   cover three independently sealed prefixes in the primary checkout. Replaying
   install verified every exact posting and preserved all three files. Fresh

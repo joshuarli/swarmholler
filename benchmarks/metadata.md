@@ -194,14 +194,19 @@ for comparison.
 [metadata_sync.py](../metadata_sync.py) and the
 [full catalog guide](../GUIDE.md#full-metadata-catalog) expose status,
 space admission, streaming download/build, and search for the 36 pinned
-raw shards. Admission budgets the 246.0 GiB forecast, a 20 GiB reserve and
-an 8 GiB scratch allowance; each shard has a SQLite byte cap and the
-scratch directory is charged against its limit. The 10k reference builds
-peaked at 0.48–1.25 MiB of compressed posting-run scratch per sample; the
-metadata-only sample peaked at 0.48 MiB, extrapolating to roughly 5.4 GiB
-at full shard scale before merge overhead. No full shard has been
-downloaded or built yet, so the 8 GiB allowance and 246.0 GiB output are
-staging forecasts rather than full-shard qualification.
+raw shards. Admission budgets the 246.0 GiB forecast, a 20 GiB reserve, an
+8 GiB scratch allowance and a staging allowance equal to the remaining bytes
+of the largest missing compressed shard; each shard has a SQLite byte cap
+and the scratch directory is charged against its limit. Downloads stage one
+compressed shard at a time, resume with HTTP range requests from the staged
+offset, retry transient failures with backoff and leave a completed stage in
+place if the build fails; the stage is removed after atomic publication and
+checksum-verified before use. The 10k reference builds peaked at 0.48–1.25
+MiB of compressed posting-run scratch per sample; the metadata-only sample
+peaked at 0.48 MiB, extrapolating to roughly 5.4 GiB at full shard scale
+before merge overhead. No full shard has completed yet, so the 8 GiB
+allowance, staging allowance and 246.0 GiB output are forecasts rather than
+full-shard qualification.
 
 Posting chunks are capped at 4 MiB decoded and 128 keys, with a single
 large posting list split into ordered parts. A 10,050-row streaming
