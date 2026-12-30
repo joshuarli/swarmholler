@@ -10,6 +10,11 @@ Make the largest practical local catalog fit on a laptop with very limited free 
 
 ## Execution checkpoint
 
+- The [metadata qualification](benchmarks/metadata.md) adds paired raw and
+  Parquet measurements for the three collections. The [sample](benchmarks/metadata-sample.json)
+  fails the size gate. [Installed coverage](benchmarks/metadata-installed.json)
+  remains the 12 legacy books shards.
+
 - P0 synthetic native-shard baseline is reproducible at 10k and 1M rows.
   [Measured evidence, scope and follow-ups](benchmarks/README.md) includes
   fixture distributions, exact goldens, component accounting, timings and

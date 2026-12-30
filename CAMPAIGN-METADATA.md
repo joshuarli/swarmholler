@@ -1,6 +1,24 @@
 # Campaign: Metadata Completeness and Succinct Catalog
 
-Status: ready to execute; planning only. Companion to [Density](CAMPAIGN.md), sharing its P0–P4 work rather than starting another rewrite. Baseline main after PR #1: `8851706aa76436a6f7d0b6d9ec53ed4d59028751`. Scope: bibliographic metadata that may lawfully be processed and, separately, redistributed. No acquisition of copyrighted payloads, access-control bypass or retrieval/transport changes. Do not initiate bulk acquisition without owner approval.
+Status: bounded qualification failed the storage gate on December 30, 2026.
+The owner cleared local processing, transfer and compute. No rollout or
+redistribution. [Density](CAMPAIGN.md) shares the same storage work.
+Scope remains bibliographic metadata only, excluding payload acquisition,
+access-control bypass and retrieval or transport changes.
+
+## Execution checkpoint
+
+- [Source pins](metadata_source.json) reconcile all 36 original shards and
+  334 projected parts. [Installed coverage](benchmarks/metadata-installed.json)
+  verifies the legacy books install only. Zero core partitions are certified.
+- [Field matrix, measurements and reproduction](benchmarks/metadata.md)
+  and [paired sample](benchmarks/metadata-sample.json) cover all three families.
+  Projection loses identifier claims. The lowest measured component sums
+  project to 371 GiB on a host with 238 GiB free. Keep the legacy catalog.
+- M0–M1 remain open for full raw checksums, production row accounting and
+  stratified samples. M2–M3 need a smaller search layout and differential,
+  durability and cross-platform qualification. M4 requires a passing build
+  before integration. No additional approval is needed to continue local work.
 
 ## North star
 
