@@ -23,8 +23,9 @@ Make the largest practical local catalog fit on a laptop with very limited free 
   streams pinned raw shards into schema v3 compact segments with bounded
   scratch and atomic publication. `metadata_sync.py` provides space
   admission, one-shard-at-a-time staged download with range resume and
-  retries, build recovery, completed-segment resume and offline search; no
-  full shard has been downloaded or qualified yet.
+  retries, build recovery, completed-segment resume and offline search. The
+  first full shard, `aarecords__0` (5,303,492 rows), published at 1.52 GiB
+  allocated versus a 1.71 GiB forecast; 35 shards remain.
 - The [installed metadata slice](benchmarks/metadata-slice.json) exercises
   publication, replay, offline search and disk admission on three 10k prefixes.
   The remaining crawl exceeds available space.

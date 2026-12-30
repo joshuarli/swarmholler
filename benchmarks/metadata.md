@@ -204,9 +204,13 @@ place if the build fails; the stage is removed after atomic publication and
 checksum-verified before use. The 10k reference builds peaked at 0.48–1.25
 MiB of compressed posting-run scratch per sample; the metadata-only sample
 peaked at 0.48 MiB, extrapolating to roughly 5.4 GiB at full shard scale
-before merge overhead. No full shard has completed yet, so the 8 GiB
-allowance, staging allowance and 246.0 GiB output are forecasts rather than
-full-shard qualification.
+before merge overhead. The first full shard, `aarecords__0` (5,303,492 rows,
+13.1 GiB compressed), completed under the 8 GiB scratch cap and published a
+1.50 GiB logical (1.52 GiB allocated) segment versus a 1.71 GiB forecast,
+11.3% smaller. With one shard installed, the remaining forecast is 244.3 GiB
+and check-space reported 323.4 GiB required against 349.8 GiB free, 26.4 GiB
+headroom including reserve, scratch and the 51.1 GiB staging allowance. The
+other 35 shards remain open.
 
 Posting chunks are capped at 4 MiB decoded and 128 keys, with a single
 large posting list split into ordered parts. A 10,050-row streaming
