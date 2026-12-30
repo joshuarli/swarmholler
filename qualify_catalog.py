@@ -1,48 +1,57 @@
 #!/usr/bin/env python3
-"""Final catalog qualification: per-segment verification + catalog-wide checks.
-
-Validates every published native_aa*.db segment (integrity_check, shard
-inventory vs receipts, foreign key / count sanity), then runs a golden
-query set across all segments through native_aa.search (multilingual,
-exact ID, DOI, editions, empty/miss) and records cold/warm latency.
-Writes a JSON report; exits nonzero if any segment fails.
-"""
+"""Verify SQLite segments and optionally require complete pinned collections."""
 import argparse
 import json
 import sqlite3
+import tempfile
 import time
+from contextlib import closing
 from pathlib import Path
 
 import native_aa
-
-GIB = 1024**3
+from inventory import metadata_coverage
+from metadata import FAMILIES
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--root", default=".")
-    ap.add_argument("--output", default="qualification.json")
+    ap = argparse.ArgumentParser(description=__doc__,
+        epilog="Example: python3 qualify_catalog.py --root . --require aarecords")
+    ap.add_argument("--root", default=".", help="Directory with native segments (default current directory)")
+    ap.add_argument("--output", default="qualification.json", help="Report path (default qualification.json)")
+    ap.add_argument("--require", action="append", default=[],
+                    choices=FAMILIES, help="Require every pinned shard of this family (repeatable, default none)")
     args = ap.parse_args()
     root = Path(args.root).resolve()
     native_aa.DB = root / "native_aa.db"
 
     segments = []
+    total_records = total_bytes = 0
+    declarations: list[tuple[str, str, int]] = []
     for db_path in native_aa.databases():
-        with sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True) as db:
+        with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)) as db:
             integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
             rows = db.execute("SELECT name, sha256, records FROM shards").fetchall()
             items = db.execute("SELECT count(*) FROM items").fetchone()[0]
             dois = db.execute("SELECT count(*) FROM dois").fetchone()[0]
-            ft_ok = db.execute("INSERT INTO terms(terms) VALUES('integrity-check')") if False else None
+            declarations.extend(rows)
+            sample = db.execute("SELECT rid FROM items LIMIT 1").fetchone()
+            if sample is None:
+                raise ValueError(f"Empty catalog segment {db_path.name}")
+            rid = sample[0]
+            key = "md5:" + rid.hex() if isinstance(rid, bytes) else rid
+            hits = native_aa._query(db_path, key, "", "", 0, 1)
+            exact = bool(hits and hits[0]["record_id"] == key)
+        total_records += items
+        total_bytes += db_path.stat().st_size
         segments.append({
-            "path": str(db_path), "bytes": db_path.stat().st_size,
+            "path": db_path.name, "bytes": db_path.stat().st_size,
+            "allocated_bytes": db_path.stat().st_blocks * 512, "exact_sample": exact,
             "integrity": integrity, "shards": rows,
             "items": items, "dois": dois,
-            "ok": integrity == "ok" and sum(r[2] for r in rows) == items,
+            "ok": integrity == "ok" and sum(r[2] for r in rows) == items and exact,
         })
         print(db_path, "integrity", integrity, "items", items, "dois", dois, rows)
 
-    # Golden queries across all segments (limit 20).
     queries = [
         ("miss", "nonexistent-bibliographic-needle", "", ""),
         ("unicode", "", "雪 解氷", ""),
@@ -56,17 +65,25 @@ def main() -> int:
         warm.append({"query": name, "count": len(hits), "elapsed_ms": round((time.perf_counter() - t0) * 1000, 3)})
         print(name, len(hits), warm[-1]["elapsed_ms"], "ms")
 
+    coverage = metadata_coverage(declarations)
+    required_ok = all(coverage["matched_rows"][k] == coverage["expected_rows"][k]
+                      for k in args.require)
     report = {
+        "coverage": coverage, "required": args.require,
         "segments": segments,
-        "total_records": sum(s["items"] for s in segments),
-        "total_installed_bytes": sum(s["bytes"] for s in segments),
-        "bytes_per_record": (sum(s["bytes"] for s in segments) / sum(s["items"] for s in segments)
-                             if segments else None),
-        "all_ok": all(s["ok"] for s in segments) and bool(segments),
+        "total_records": total_records,
+        "total_installed_bytes": total_bytes,
+        "bytes_per_record": total_bytes / total_records if total_records else None,
+        "all_ok": required_ok and all(s["ok"] for s in segments) and bool(segments),
         "queries": warm,
     }
-    Path(args.output).write_text(json.dumps(report, indent=1) + "\n")
-    print(json.dumps(report, indent=1))
+    output = Path(args.output)
+    rendered = json.dumps(report, indent=1)
+    with tempfile.TemporaryDirectory(dir=output.parent) as folder:
+        staged = Path(folder) / "report.json"
+        staged.write_text(rendered + "\n")
+        staged.replace(output)
+    print(rendered)
     return 0 if report["all_ok"] else 1
 
 

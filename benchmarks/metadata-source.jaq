@@ -1,0 +1,25 @@
+.[0] as $raw | .[1] as $projection |
+if ($raw.snapshot != $projection.snapshot or
+    ($raw.files | length) != 36 or ($projection.files | length) != 334 or
+    ($projection.files | map(.path) | unique | length) != 334)
+then error("unexpected snapshot") else . end |
+{snapshot:$raw.snapshot,
+ raw:{revision:"b0c1c658522ef714c50dab83e27ccd2ea2df8df3",
+      manifest_sha256:"9af6adc2e31501048b5332fe583004d22fd552327cfc8881e6bac0bc652e4754",
+      schema_doc_sha256:"6daa328d3f587c86e0a6d5322d56892f272eb9c4e82d14279bf276ab291034a3"},
+ parquet:{revision:"1a851ce62f70c4f3193689efd18176f191c09670",
+          manifest_sha256:"b1e6c149cb1ccd2f7ebfa846f6bb61a24c8c289a6d93bcbe6adcde6f5daa4160",
+          schema_doc_sha256:"0dce3af80e2ba59599f53e71c861794c77b5eaae0275cd2d0b83b3f830c9df85"},
+ partitions:[$raw.files[] as $f |
+    [$projection.files[] | select(.source_path == $f.path)] | sort_by(.first_line) as $parts |
+    (reduce $parts[] as $p (0;
+      if ($p.source_sha256 != $f.sha256 or $p.collection != $f.collection or
+          $p.source_shard != $f.source_shard or $p.first_line != . + 1 or
+          $p.rows <= 0 or $p.last_line != . + $p.rows)
+      then error($p.path) else $p.last_line end)) as $last |
+    if $last != $f.rows then error($f.path) else
+      {name:($f.path | split("/") | last), collection:$f.collection, rows:$last,
+       bytes:$f.bytes, sha256:$f.sha256, parquet_parts:($parts|length)}
+    end]} |
+if ([.partitions[].name]|unique|length) != 36 or
+   ([.partitions[].parquet_parts]|add) != 334 then error("unmatched partitions") else . end

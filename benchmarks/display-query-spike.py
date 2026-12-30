@@ -16,7 +16,6 @@ import shutil
 import sqlite3
 import statistics
 import subprocess
-import struct
 import sys
 import tempfile
 import time
@@ -27,13 +26,13 @@ import zlib
 import bench_native as bench
 import native_aa
 from catalog_query import match_expression
+from display_blocks import BLOCK, read_block, write_block
 
 DISPLAY_COLUMNS = (
     "title", "author", "year", "lang", "format", "content_type", "filesize",
     "paths", "doi", "scimag_id",
 )
 DISPLAY_SQL = ",".join(DISPLAY_COLUMNS)
-BLOCK = struct.Struct("<QI")
 FLAT_DOI_SQL = "CREATE TABLE dois(doi TEXT COLLATE NOCASE, item INTEGER, PRIMARY KEY(doi,item)) WITHOUT ROWID;"
 PREFIX_DOI_SQL = """
 CREATE TABLE doi_stems(stem TEXT UNIQUE NOT NULL);
@@ -147,10 +146,7 @@ def shadow_query(index: Path, display: tuple[Path, Path], rows_per_block: int, m
         for rowid, rid in islice(matches, offset, None):
             block, local = divmod(rowid-1, rows_per_block)
             if block not in decoded:
-                table.seek(BLOCK.size*block)
-                position, packed_len = BLOCK.unpack(table.read(BLOCK.size))
-                data.seek(position)
-                raw = zlib.decompress(data.read(packed_len))
+                raw = read_block(table, data, block, rows_per_block * native_aa.MAX_RECORD_BYTES)
                 decoded[block] = json.loads(raw) if mode == "array" else raw.split(b"\n")
             row = decoded[block][local]
             if mode == "jsonl":
@@ -289,11 +285,7 @@ def direct_core(stream: IO[bytes], stage: Path, expected_sha256: str,
                 json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode()
                 for row in rows
             )
-            compressed = zlib.compress(raw, 3)
-            if offsets.tell() + BLOCK.size + data.tell() + len(compressed) > max_display_bytes:
-                raise OSError("compact display limit exceeded")
-            offsets.write(BLOCK.pack(data.tell(), len(compressed)))
-            data.write(compressed)
+            write_block(offsets, data, raw, max_display_bytes)
             rows.clear()
 
         for raw in native_aa.decode_rows(parsed, native_aa.MAX_RECORD_BYTES):
