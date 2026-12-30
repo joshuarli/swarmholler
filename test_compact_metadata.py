@@ -36,7 +36,8 @@ class CompactTest(unittest.TestCase):
             raw = json.dumps(["oclc:42", display, fields, ids]).encode()
             packed = compact.factor(raw)
             self.assertEqual(raw == packed, i != 0)
-            self.assertEqual(compact.expand("aarecords", 1, packed), core.decode("aarecords", 1, raw))
+            origin = core.Prefix("aarecords", 3, "0" * 64).origin(1)
+            self.assertEqual(compact.expand(origin, packed), core.decode(origin, raw))
 
     def test_search(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -60,8 +61,8 @@ class CompactTest(unittest.TestCase):
         core.install(path, family)
         with (closing(sqlite3.connect(core.segment(family))) as source_db,
               closing(sqlite3.connect(root / (family + ".db"))) as db):
-            compact.build(source_db, db, family, keys_per_chunk=8)
-            self.assertEqual(compact.verify(source_db, db, family)["display"], 260)
+            compact.build(source_db, db, core.pinned(family), keys_per_chunk=8)
+            self.assertEqual(compact.verify(source_db, db, core.pinned(family))["display"], 260)
             for q in ("été", "ete", "雪", "toKeN*", "oclc:7", "aarecord_id:oclc:7",
                       "custom:shared", "custom:Shared", "token257", "Smith", "nohit"):
                 for offset, author in ((0, ""), (61, "Jones"), (126, "Smith")):
@@ -70,4 +71,4 @@ class CompactTest(unittest.TestCase):
             self.assertEqual(compact.search(root, title="Smith"), [])
             db.execute("DELETE FROM chunks WHERE bits=2")
             with self.assertRaises(ValueError):
-                compact.verify(source_db, db, family)
+                compact.verify(source_db, db, core.pinned(family))

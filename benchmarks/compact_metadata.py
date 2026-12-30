@@ -57,10 +57,10 @@ def factor(raw: bytes) -> bytes:
                       ensure_ascii=False, separators=(",", ":")).encode()
 
 
-def expand(family: str, line: int, raw: bytes) -> Core:
+def expand(origin: Coordinate, raw: bytes) -> Core:
     record = json.loads(raw)
     if len(record) == 4:
-        return core.decode(family, line, raw)
+        return core.decode(origin, raw)
     rid, values, extra, alias, identifiers = record
     if not isinstance(rid, str) or not rid or not isinstance(alias, bool):
         raise ValueError("Incorrect record identity")
@@ -72,7 +72,7 @@ def expand(family: str, line: int, raw: bytes) -> Core:
     if alias:
         scheme, _, value = rid.partition(":")
         ids[scheme] = [value]
-    return Core(Coordinate(family, 0, line), rid, fields, search, ids)
+    return Core(origin, rid, fields, search, ids)
 
 
 def encode(items: dict[int, int], bits: int) -> bytes:
@@ -142,15 +142,15 @@ def index(source: sqlite3.Connection, bits: int) -> dict[bytes, dict[int, int]]:
     return result
 
 
-def build(source: sqlite3.Connection, db: sqlite3.Connection, family: str,
+def build(source: sqlite3.Connection, db: sqlite3.Connection, prefix: core.Prefix,
           rows_per_block: int = ROWS, keys_per_chunk: int = CHUNK) -> dict[str, int]:
-    core.receipt(source, family)
+    core.receipt(source, prefix)
     db.executescript(SCHEMA)
     rows = [factor(row) for number in range((core.PREFIX_ROWS + core.BLOCK_ROWS - 1) // core.BLOCK_ROWS)
             for row in core.block(source, number)]
     dictionary = zstd.train_dict(rows[::3], DICT_SIZE)
     db.execute("INSERT INTO header VALUES(?,?,?,?)",
-               (family, core.PREFIX_SHA256[family], rows_per_block, dictionary.dict_content))
+               (prefix.key, prefix.sha256, rows_per_block, dictionary.dict_content))
     control = 0
     shared = len(dictionary.dict_content)
     for number, batch in enumerate(batched(rows, rows_per_block)):
@@ -175,11 +175,11 @@ def build(source: sqlite3.Connection, db: sqlite3.Connection, family: str,
     return sizes
 
 
-def header(db: sqlite3.Connection, family: str) -> tuple[int, zstd.ZstdDict]:
+def header(db: sqlite3.Connection, prefix: core.Prefix) -> tuple[int, zstd.ZstdDict]:
     if db.execute("PRAGMA user_version").fetchone() != (2,):
         raise ValueError("Unsupported index version")
     row = db.execute("SELECT rows_per_block,dictionary FROM header WHERE family=? AND source=? AND length(dictionary)<=?",
-                     (family, core.PREFIX_SHA256[family], DICT_SIZE)).fetchone()
+                     (prefix.key, prefix.sha256, DICT_SIZE)).fetchone()
     if row is None or not isinstance(row[0], int) or not 1 <= row[0] <= 128:
         raise ValueError("Incorrect compact source")
     return row[0], zstd.ZstdDict(row[1])
@@ -223,6 +223,12 @@ def tokens(term: str, title: str, author: str) -> list[tuple[bytes, int, bool]]:
 
 def search(root: Path, q: str = "", title: str = "", author: str = "",
            offset: int = 0, limit: int = 40) -> list[dict[str, object]]:
+    segments = [(root.absolute() / (f + ".db"), core.pinned(f)) for f in core.FAMILIES]
+    return search_segments(segments, q, title, author, offset, limit)
+
+
+def search_segments(segments: list[tuple[Path, core.Prefix]], q: str, title: str, author: str,
+                    offset: int, limit: int) -> list[dict[str, object]]:
     if min(offset, limit) < 0:
         raise ValueError("Expected nonnegative pagination")
     if not limit:
@@ -230,12 +236,10 @@ def search(root: Path, q: str = "", title: str = "", author: str = "",
     term, exact = core.query_parts(q)
     clauses = tokens(term, title, author)
     results: list[dict[str, object]] = []
-    root = root.absolute()
-    for family in core.FAMILIES:
-        path = root / (family + ".db")
+    for path, source in segments:
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
             db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, core.BLOCK_LIMIT * 2)
-            rows_per_block, dictionary = header(db, family)
+            rows_per_block, dictionary = header(db, source)
             lines = None
             if exact:
                 value, scheme, suffix = exact
@@ -257,15 +261,15 @@ def search(root: Path, q: str = "", title: str = "", author: str = "",
                 if number != index_no:
                     batch = display(db, dictionary, index_no)
                     number = index_no
-                results.append(core.hit(expand(family, line, batch[local])))
+                results.append(core.hit(expand(source.origin(line), batch[local])))
                 if len(results) == limit:
                     return results
     return results
 
 
-def verify(source: sqlite3.Connection, db: sqlite3.Connection, family: str) -> dict[str, int]:
-    core.receipt(source, family)
-    rows_per_block, dictionary = header(db, family)
+def verify(source: sqlite3.Connection, db: sqlite3.Connection, prefix: core.Prefix) -> dict[str, int]:
+    core.receipt(source, prefix)
+    rows_per_block, dictionary = header(db, prefix)
     if db.execute("PRAGMA integrity_check").fetchone() != ("ok",):
         raise ValueError("SQLite integrity failure")
     reference = (raw for i in range((core.PREFIX_ROWS + core.BLOCK_ROWS - 1) // core.BLOCK_ROWS)
@@ -277,8 +281,9 @@ def verify(source: sqlite3.Connection, db: sqlite3.Connection, family: str) -> d
             raise ValueError("Incorrect display block length")
         for raw in rows:
             line += 1
-            if expand(family, line, raw) != core.decode(family, line, next(reference)):
-                raise ValueError(f"Display mismatch at {family} line {line}")
+            origin = prefix.origin(line)
+            if expand(origin, raw) != core.decode(origin, next(reference)):
+                raise ValueError(f"Display mismatch at {origin}")
     counts = {"display": line}
     source.execute("CREATE VIRTUAL TABLE IF NOT EXISTS temp.words USING fts5vocab(main,terms,instance)")
     for bits, name in ((2, "text"), (3, "exact")):

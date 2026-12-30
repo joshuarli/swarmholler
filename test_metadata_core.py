@@ -107,6 +107,34 @@ class Slice(unittest.TestCase):
         self.assertEqual(set(self.root.iterdir()), set(self.files.values()))
         self.assertEqual(catalog.install(path, family), 35)
 
+    def test_prefix_validation(self):
+        for family, shard, sha256 in (("unknown", 0, "0" * 64), ("aarecords", 12, "0" * 64),
+                                      ("aarecords", True, "0" * 64), ("aarecords", 0, "0" * 63)):
+            with self.assertRaises(ValueError):
+                catalog.Prefix(family, shard, sha256)
+
+    def test_search_segments_keep_shard_provenance(self):
+        family = catalog.FAMILIES[0]
+        catalog.install(self.files[family], family)
+        lines = []
+        for n in range(catalog.PREFIX_ROWS):
+            data = dict(title_best="Other", author_best="Jones", identifiers_unified=dict(oclc=["42"]))
+            src = dict(id="oclc:42", file_unified_data=data)
+            lines.append(json.dumps(dict(_index=family + "__1", _id=src["id"], _source=src)))
+        payload = gzip.compress(("\n".join(lines) + "\n").encode())
+        path = self.root / "shard1.gz"
+        path.write_bytes(payload)
+        prefix = catalog.Prefix(family, 1, hashlib.sha256(payload).hexdigest())
+        destination = self.root / "shard1.db"
+        self.assertEqual(catalog.install_prefix(path, prefix, destination), catalog.PREFIX_ROWS)
+        segments = [(catalog.segment(family), catalog.pinned(family)), (destination, prefix)]
+        rows = catalog.search_segments(segments, "oclc:42", "", "", 0, 70)
+        expected = [(family, shard, line) for shard in (0, 1)
+                    for line in range(1, catalog.PREFIX_ROWS + 1)]
+        self.assertEqual([(r["collection"], r["source_shard"], r["source_line"]) for r in rows], expected)
+        self.assertEqual(len({r["source_id"] for r in rows}), 70)
+        self.assertEqual(catalog.search_segments(segments, "oclc:42", "", "", 30, 10), rows[30:40])
+
     def test_replay_refuses_missing_text_postings(self):
         family = catalog.FAMILIES[0]
         path = self.files[family]

@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 import argparse
 from contextlib import closing
+from dataclasses import dataclass
 import gzip
 import hashlib
 import json
@@ -46,24 +47,49 @@ def installed() -> list[str]:
     return [family for family in FAMILIES if segment(family).is_file()]
 
 
-def receipt(db: sqlite3.Connection, family: str) -> str:
+@dataclass(frozen=True)
+class Prefix:
+    family: str
+    shard: int
+    sha256: str
+
+    def __post_init__(self) -> None:
+        if (self.family not in FAMILIES or type(self.shard) is not int
+                or not 0 <= self.shard < 12
+                or not re.fullmatch(r"[0-9a-f]{64}", self.sha256)):
+            raise ValueError("Invalid metadata prefix")
+
+    @property
+    def key(self) -> str:
+        """Keep the original shard-zero receipt readable."""
+        return self.family if self.shard == 0 else f"{self.family}__{self.shard}"
+
+    def origin(self, line: int) -> Coordinate:
+        return Coordinate(self.family, self.shard, line)
+
+
+def pinned(family: str) -> Prefix:
+    return Prefix(family, 0, PREFIX_SHA256[family])
+
+
+def receipt(db: sqlite3.Connection, prefix: Prefix) -> str:
     rows = db.execute("SELECT family,prefix_sha256,accepted,display_sha256 FROM receipt LIMIT 2").fetchall()
     if (db.execute("PRAGMA user_version").fetchone() != (1,) or len(rows) != 1 or
-            rows[0][:3] != (family, PREFIX_SHA256[family], PREFIX_ROWS)):
-        raise ValueError(f"Unexpected metadata segment for {family}")
+            rows[0][:3] != (prefix.key, prefix.sha256, PREFIX_ROWS)):
+        raise ValueError(f"Unexpected metadata segment for {prefix.family}")
     return str(rows[0][3])
 
 
-def records(path: Path, family: str) -> Iterator[Core]:
+def records(path: Path, prefix: Prefix) -> Iterator[Core]:
     with opened_source(path) as (source, digest, before):
-        if digest != PREFIX_SHA256[family]:
-            raise ValueError(f"Wrong metadata prefix for {family}")
+        if digest != prefix.sha256:
+            raise ValueError(f"Wrong metadata prefix for {prefix.family}")
         with gzip.GzipFile(fileobj=source) as stream:
             for line in range(1, PREFIX_ROWS + 1):
                 raw = stream.readline(MAX_RECORD_BYTES + 1)
                 if len(raw) > MAX_RECORD_BYTES or not raw.endswith(b"\n"):
-                    raise ValueError(f"Missing or oversized {family} line {line}")
-                yield core(json.loads(raw), Coordinate(family, 0, line))
+                    raise ValueError(f"Missing or oversized {prefix.family} line {line}")
+                yield core(json.loads(raw), prefix.origin(line))
         verify_unchanged(source, before)
 
 
@@ -78,16 +104,17 @@ def block(db: sqlite3.Connection, number: int) -> list[bytes]:
     return rows
 
 
-def decode(family: str, line: int, encoded: bytes) -> Core:
+def decode(origin: Coordinate, encoded: bytes) -> Core:
     rid, display, search_fields, ids = json.loads(encoded.decode("utf-8"))
     if not isinstance(rid, str) or not rid:
         raise ValueError("Missing source identity")
-    return Core(Coordinate(family, 0, line), rid, object_fields(display),
+    return Core(origin, rid, object_fields(display),
                 object_fields(search_fields), object_fields(ids))
 
 
-def verify(db: sqlite3.Connection, family: str) -> None:
-    expected = receipt(db, family)
+def verify(db: sqlite3.Connection, prefix: Prefix) -> None:
+    expected = receipt(db, prefix)
+    family = prefix.family
     digest = hashlib.sha256()
     if db.execute("PRAGMA integrity_check").fetchone() != ("ok",):
         raise ValueError("Metadata segment integrity failure")
@@ -99,7 +126,7 @@ def verify(db: sqlite3.Connection, family: str) -> None:
     for number in range((PREFIX_ROWS + BLOCK_ROWS - 1) // BLOCK_ROWS):
         for line, encoded in enumerate(block(db, number), number * BLOCK_ROWS + 1):
             digest.update(encoded + b"\n")
-            row = decode(family, line, encoded)
+            row = decode(prefix.origin(line), encoded)
             db.execute("INSERT INTO reference(rowid,title,author) VALUES(?,?,?)",
                        (line, row.preferred("title"), row.preferred("author")))
             for scheme, value in set(row.keys()):
@@ -117,17 +144,20 @@ def verify(db: sqlite3.Connection, family: str) -> None:
 
 
 def install(path: Path, family: str) -> int:
-    dest = segment(family)
+    return install_prefix(path, pinned(family), segment(family))
+
+
+def install_prefix(path: Path, prefix: Prefix, dest: Path) -> int:
     if dest.exists():
         with closing(sqlite3.connect(dest.as_uri() + "?mode=ro", uri=True)) as db:
-            verify(db, family)
+            verify(db, prefix)
         return 0
 
     def build(db: sqlite3.Connection) -> int:
         db.executescript(SCHEMA)
         digest = hashlib.sha256()
         pending: list[bytes] = []
-        for row in records(path, family):
+        for row in records(path, prefix):
             line = row.origin.line
             db.executemany("INSERT INTO claims VALUES(?,?,?)",
                            ((k, v, line) for k, v in sorted(set(row.keys()))))
@@ -144,8 +174,8 @@ def install(path: Path, family: str) -> int:
                 pending.clear()
         db.execute("INSERT INTO terms(terms) VALUES('integrity-check')")
         db.execute("INSERT INTO receipt VALUES(?,?,?,?)",
-                   (family, PREFIX_SHA256[family], digest.hexdigest(), PREFIX_ROWS))
-        verify(db, family)
+                   (prefix.key, prefix.sha256, digest.hexdigest(), PREFIX_ROWS))
+        verify(db, prefix)
         return PREFIX_ROWS
 
     return publish_database(dest, SEGMENT_LIMIT, RESERVE, build)
@@ -158,7 +188,7 @@ def budget() -> dict[str, object]:
     for family in installed():
         path = segment(family)
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
-            receipt(db, family)
+            receipt(db, pinned(family))
         stat = path.stat()
         allocated = stat.st_blocks * 512
         expected = sum(p["rows"] for p in manifest["partitions"] if p["collection"] == family)
@@ -213,14 +243,19 @@ def matches(db: sqlite3.Connection, q: str, title: str, author: str, limit: int)
 
 def search(q: str = "", title: str = "", author: str = "", offset: int = 0,
            limit: int = 40) -> list[dict[str, object]]:
+    return search_segments([(segment(f), pinned(f)) for f in installed()], q, title, author, offset, limit)
+
+
+def search_segments(segments: list[tuple[Path, Prefix]], q: str, title: str, author: str,
+                    offset: int, limit: int) -> list[dict[str, object]]:
     if offset < 0 or limit < 0:
         raise ValueError("Expected nonnegative pagination")
     results: list[dict[str, object]] = []
-    for family in installed():
+    for path, prefix in segments:
         if len(results) == limit:
             break
-        with closing(sqlite3.connect(segment(family).as_uri() + "?mode=ro", uri=True)) as db:
-            receipt(db, family)
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+            receipt(db, prefix)
             number = -1
             rows: list[bytes] = []
             for line in matches(db, q, title, author, limit + offset - len(results)):
@@ -231,7 +266,7 @@ def search(q: str = "", title: str = "", author: str = "", offset: int = 0,
                 if index != number:
                     rows = block(db, index)
                     number = index
-                row = decode(family, line, rows[local])
+                row = decode(prefix.origin(line), rows[local])
                 results.append(hit(row))
     return results
 

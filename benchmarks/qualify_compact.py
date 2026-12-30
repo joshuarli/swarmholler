@@ -38,14 +38,15 @@ def digest(path: Path) -> str:
 
 def qualify(root: Path, family: str, rows: int, keys: int) -> dict[str, object]:
     original = core.segment(family)
+    prefix = core.pinned(family)
     target = root / (family + ".db")
     components: dict[str, int] = {}
     with closing(sqlite3.connect(original.as_uri() + "?mode=ro", uri=True)) as source:
-        core.verify(source, family)
+        core.verify(source, prefix)
 
         def build(db: sqlite3.Connection) -> int:
-            components.update(compact.build(source, db, family, rows, keys))
-            return compact.verify(source, db, family)["display"]
+            components.update(compact.build(source, db, prefix, rows, keys))
+            return compact.verify(source, db, prefix)["display"]
 
         with tempfile.TemporaryDirectory(dir=root) as folder:
             candidate = target if not target.exists() else Path(folder) / target.name
@@ -53,7 +54,7 @@ def qualify(root: Path, family: str, rows: int, keys: int) -> dict[str, object]:
             if digest(candidate) != digest(target):
                 raise ValueError(f"Different compact rebuild for {family}")
         with closing(sqlite3.connect(target.as_uri() + "?mode=ro", uri=True)) as db:
-            verified = compact.verify(source, db, family)
+            verified = compact.verify(source, db, prefix)
             pages = dict(db.execute("SELECT name,sum(pgsize) FROM dbstat GROUP BY name"))
         source_pages = dict(source.execute("SELECT name,sum(pgsize) FROM dbstat GROUP BY name"))
     stat = target.stat()

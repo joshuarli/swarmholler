@@ -160,12 +160,13 @@ a vacuum copy. Compaction repacks the database into 1 KiB pages.
 The projections use each family's measured allocated or logical bytes,
 whichever is larger, scaled to remaining lines. At 294.6 GiB free the
 32-row layout would leave about 16 GiB above the reserve and staging
-allowance. This is sensitive to source order, dictionary reuse and query
-fanout. No full shard has been converted. The builder currently holds a
-10k prefix and one inverted index in memory and requires the reference
-databases. A direct bounded builder, larger stratified measurements and
-latency qualification are needed before using this estimate for admission.
-The live catalog and its space check remain unchanged.
+allowance. The stratified sample below lowers the projected remaining
+crawl to 246.0 GiB. This is sensitive to source order, dictionary reuse
+and query fanout. No full shard has been converted. The builder currently
+holds a 10k prefix and one inverted index in memory and requires the
+reference databases. A direct bounded builder and latency qualification
+are needed before using this estimate for admission. The live catalog and
+its space check remain unchanged.
 
 From the primary checkout with the [slice installed](../GUIDE.md#offline-metadata-slice)
 and Python 3.15.1, run the following. The first command retains the 32-row
@@ -175,4 +176,51 @@ two larger-block trials after measurement. It never downloads records.
 ```sh
 .venv/bin/python -m benchmarks.qualify_compact
 .venv/bin/python -c 'from benchmarks.qualify_compact import ROOT, compact; print(compact.search(ROOT, "oclc:22366642", limit=1))'
+```
+
+## Stratified shard sample
+
+[Thirty-six-shard receipt](metadata-strata.json) extends the 32-row layout
+to 10,000 rows from each original shard, 120,000 rows per family and
+360,000 rows total. Shard zero reuses the installed prefixes. The other
+33 truncated gzip prefixes are pinned in
+[strata_source.json](strata_source.json). Each prefix is authenticated
+against its whole-file digest before the first 10,000 lines are decoded.
+[qualify_strata.py](qualify_strata.py) installs a fresh SQLite reference
+prefix for every shard, builds the compact candidate, verifies every
+display row and reconstructs every exact and text posting, then compares
+the same 20 ordered top-20 requests across all 36 segments, including
+pagination and Unicode cases. All 360,000 display rows, 2,806,046 exact
+postings and 4,336,039 text postings verified, and every query matched the
+reference.
+
+| Family | Sample allocated MiB | Allocated bytes per row | Remaining GiB projected |
+|---|---:|---:|---:|
+| aarecords | 39.34 | 343.8 | 20.37 |
+| aarecords_journals | 41.15 | 359.6 | 32.04 |
+| aarecords_metadata | 17.38 | 151.9 | 193.59 |
+| Total | 97.88 | 285.1 | 246.00 |
+
+The largest and smallest per-shard compact files were 3.45 and 1.36 MiB
+allocated; per-family sizes varied little across shards. Projecting each
+sampled shard to its remaining published rows, excluding the 30,000
+installed shard-zero rows, gives 246.0 GiB remaining. At 296.3 GiB free
+during the receipt this leaves 30.2 GiB above the 20 GiB reserve and
+64 MiB staging allowance. The sample still reads only the first 10,000
+lines of each shard, so it does not cover deeper source order, full-shard
+dictionary amortization, conversion scratch at scale, or latency and cold
+reads. No full shard has been converted and the live admission check
+remains unchanged.
+
+For shards 1–11, capture compressed byte ranges from the raw revision as
+`.work/tmp/strata/COLLECTION__SHARD.prefix`: the first 32 MiB for
+aarecords, 12 MiB for aarecords_journals and 7 MiB for aarecords_metadata.
+The script checks each whole-file digest against
+[strata_source.json](strata_source.json) for those shards and the
+installed prefix pins for shard zero before decoding. These pins cover
+only the captured prefix bytes, not the full shards in
+[metadata_source.json](../metadata_source.json).
+
+```sh
+.venv/bin/python -m benchmarks.qualify_strata
 ```

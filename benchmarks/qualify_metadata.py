@@ -19,12 +19,12 @@ def compare(family: str) -> dict[str, object]:
           path.open("rb") as stream):
         db.execute("CREATE VIRTUAL TABLE temp.actual USING fts5vocab(main,terms,instance)")
         rows: list[bytes] = []
-        for row in catalog.records(source, family):
+        for row in catalog.records(source, catalog.pinned(family)):
             line = row.origin.line
             number, index = divmod(line - 1, catalog.BLOCK_ROWS)
             if not index:
                 rows = catalog.block(db, number)
-            if catalog.decode(family, line, rows[index]) != row:
+            if catalog.decode(row.origin, rows[index]) != row:
                 raise ValueError(f"Core mismatch at {family} line {line}")
         return dict(sha256=hashlib.file_digest(stream, "sha256").hexdigest(),
                     display_rows=catalog.PREFIX_ROWS,

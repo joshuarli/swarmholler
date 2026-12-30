@@ -1,6 +1,7 @@
 # Campaign: Metadata Completeness and Succinct Catalog
 
 Status: 30,000 core rows installed and qualified on December 30, 2026.
+A 360,000-row stratified shard sample qualifies the compact layout.
 The owner cleared local processing, transfer and compute. Further crawling
 is held on projected space. [Density](CAMPAIGN.md) shares the storage work.
 Scope remains bibliographic metadata only, excluding payload acquisition,
@@ -15,6 +16,14 @@ access-control bypass and retrieval or transport changes.
   258.3 GiB remaining projection fits the sample host on paper. Source
   order bias, conversion scratch at scale and query latency still preclude
   substituting it for the active admission check.
+- [Stratified shard sample](benchmarks/metadata.md#stratified-shard-sample)
+  and [receipt](benchmarks/metadata-strata.json) extend the 32-row layout
+  to 10,000 rows from each of 36 shards, 360,000 total. All display rows,
+  2,806,046 exact postings, 4,336,039 text postings and 20 ordered searches
+  matched the reference. The sample occupies 97.88 MiB allocated and
+  projects 246.0 GiB remaining, leaving 30.2 GiB above the 20 GiB reserve
+  and staging at 296.3 GiB free. Prefix-only sampling, a direct bounded
+  builder and latency qualification still preclude admission.
 - [Vertical slice](benchmarks/metadata-slice.json) and [usage](GUIDE.md#offline-metadata-slice)
   cover three independently sealed prefixes in the primary checkout. Replaying
   install verified every exact posting and preserved all three files. Fresh
@@ -31,9 +40,10 @@ access-control bypass and retrieval or transport changes.
   Projection loses identifier claims. The earlier component sums
   project to 371 GiB on a host with 238 GiB free. Keep the legacy catalog.
 - M0–M1 remain open for full raw checksums, production row accounting and
-  stratified samples. M2–M3 need a smaller search layout and differential,
-  durability and cross-platform qualification. M4 integration is limited
-  to the three prefixes. No additional approval is needed for local work.
+  a direct bounded builder; the stratified 10,000-per-shard sample is
+  qualified. M2–M3 need a promoted layout and differential, durability,
+  latency and cross-platform qualification. M4 integration is limited to
+  the three prefixes. No additional approval is needed for local work.
 
 ## North star
 

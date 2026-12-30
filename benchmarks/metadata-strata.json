@@ -1,0 +1,876 @@
+{
+  "samples": [
+    {
+      "family": "aarecords",
+      "shard": 0,
+      "expected": 5303492,
+      "verified": {
+        "display": 10000,
+        "text": 88818,
+        "exact": 102673
+      },
+      "prefix_sha256": "6cffe1afad92a6b62dc667e8cab70d561b59090be5f5d89274992dd2845c0b12",
+      "raw_prefix_bytes": 67108864,
+      "reference_bytes": 8749056,
+      "compact_bytes": 3458048,
+      "allocated_bytes": 3461120,
+      "text": 364005,
+      "exact": 812148,
+      "display": 1854221,
+      "sha256": "7116adfc9deeca8da51066f272d8e524aabbc6461f3748be9f6d9f73cfa160ec",
+      "projected_remaining_bytes": 1832141104
+    },
+    {
+      "family": "aarecords_journals",
+      "shard": 0,
+      "expected": 7970441,
+      "verified": {
+        "display": 10000,
+        "text": 155400,
+        "exact": 98702
+      },
+      "prefix_sha256": "569587a2219b8ee6faa3ee958ad6b37cf13cee03d7b84d6d0ff9f261db1e9230",
+      "raw_prefix_bytes": 16777216,
+      "reference_bytes": 8863744,
+      "compact_bytes": 3601408,
+      "allocated_bytes": 3604480,
+      "text": 496990,
+      "exact": 693905,
+      "display": 1968383,
+      "sha256": "c50a6b7536591bae9d3e8c2446d0d836c3a0ef66e2141727926c45872d446117",
+      "projected_remaining_bytes": 2869325038
+    },
+    {
+      "family": "aarecords_metadata",
+      "shard": 0,
+      "expected": 114039036,
+      "verified": {
+        "display": 10000,
+        "text": 121690,
+        "exact": 33918
+      },
+      "prefix_sha256": "06a109c6260f0067d6331f95a21f34e91bf70e9c7ea43478ab605a59799d8d5d",
+      "raw_prefix_bytes": 8388608,
+      "reference_bytes": 3932160,
+      "compact_bytes": 1611776,
+      "allocated_bytes": 1613824,
+      "text": 406665,
+      "exact": 65627,
+      "display": 874167,
+      "sha256": "43ccfada0aa1e25b2be4b878ea9240d1cd1545b133dd12137f1861ad6ba9be5e",
+      "projected_remaining_bytes": 18402279500
+    },
+    {
+      "family": "aarecords",
+      "shard": 1,
+      "expected": 5301655,
+      "verified": {
+        "display": 10000,
+        "text": 89540,
+        "exact": 102048
+      },
+      "prefix_sha256": "50e82c41ed54c56a240d20f026aa4f36580e770f55186754771393005623b7d8",
+      "raw_prefix_bytes": 33554432,
+      "reference_bytes": 8699904,
+      "compact_bytes": 3449856,
+      "allocated_bytes": 3452928,
+      "text": 366244,
+      "exact": 806693,
+      "display": 1843749,
+      "sha256": "2d482a87632990ba4eb3f34eaade0e68666fa64c55a3307c2c0f015cb8faa9ef",
+      "projected_remaining_bytes": 1830623300
+    },
+    {
+      "family": "aarecords_journals",
+      "shard": 1,
+      "expected": 7973881,
+      "verified": {
+        "display": 10000,
+        "text": 154915,
+        "exact": 98382
+      },
+      "prefix_sha256": "00cebea35cf4e1095f802243cdeb919429249540e67555e688f6af58197e9db7",
+      "raw_prefix_bytes": 12582912,
+      "reference_bytes": 8871936,
+      "compact_bytes": 3591168,
+      "allocated_bytes": 3592192,
+      "text": 494704,
+      "exact": 691704,
+      "display": 1962826,
+      "sha256": "21087999465dd05fde9dd358fa790515dbfc6bbc6dd1116e1ca63828fa21991c",
+      "projected_remaining_bytes": 2864371154
+    },
+    {
+      "family": "aarecords_metadata",
+      "shard": 1,
+      "expected": 114046852,
+      "verified": {
+        "display": 10000,
+        "text": 131815,
+        "exact": 31153
+      },
+      "prefix_sha256": "5064b8f7ca76465661cbf7576e824c9010baba4b5c05ef31c1e815de6f61a26a",
+      "raw_prefix_bytes": 7340032,
+      "reference_bytes": 3743744,
+      "compact_bytes": 1538048,
+      "allocated_bytes": 1540096,
+      "text": 424178,
+      "exact": 48911,
+      "display": 812387,
+      "sha256": "91f905c1468c61587312d225145efc4b2dc61b46b8f834b1175fd114b144c893",
+      "projected_remaining_bytes": 17564310058
+    },
+    {
+      "family": "aarecords",
+      "shard": 2,
+      "expected": 5303928,
+      "verified": {
+        "display": 10000,
+        "text": 89516,
+        "exact": 102154
+      },
+      "prefix_sha256": "2c5e714dd07bffd49d6a4e577ecc214f02a4d1f8c8ec016ceafdb700c7df804b",
+      "raw_prefix_bytes": 33554432,
+      "reference_bytes": 8744960,
+      "compact_bytes": 3445760,
+      "allocated_bytes": 3448832,
+      "text": 364527,
+      "exact": 808578,
+      "display": 1832906,
+      "sha256": "f885c09d91c62e1ad9a1f1f5d8c6d7cfdfaa90f7956ae98b0d368f65c08be8bb",
+      "projected_remaining_bytes": 1829235662
+    },
+    {
+      "family": "aarecords_journals",
+      "shard": 2,
+      "expected": 7978859,
+      "verified": {
+        "display": 10000,
+        "text": 153870,
+        "exact": 98319
+      },
+      "prefix_sha256": "3d684c0031ee2277267a39bdb13566ee8dfa287355a9207a86f2fea87badedf3",
+      "raw_prefix_bytes": 12582912,
+      "reference_bytes": 8888320,
+      "compact_bytes": 3590144,
+      "allocated_bytes": 3592192,
+      "text": 493696,
+      "exact": 692341,
+      "display": 1953976,
+      "sha256": "dfe9fbf1f33b28881b9e6b109b41a9b5dd355454fd58f914bbbfb2603d24dc89",
+      "projected_remaining_bytes": 2866159347
+    },
+    {
+      "family": "aarecords_metadata",
+      "shard": 2,
+      "expected": 114030943,
+      "verified": {
+        "display": 10000,
+        "text": 121173,
+        "exact": 32964
+      },
+      "prefix_sha256": "e5de2db522dfa89ffb8972bcae33f8d47d79f9d6075792ce5dcf832ff4f0f612",
+      "raw_prefix_bytes": 7340032,
+      "reference_bytes": 3538944,
+      "compact_bytes": 1566720,
+      "allocated_bytes": 1568768,
+      "text": 396018,
+      "exact": 59912,
+      "display": 846436,
+      "sha256": "5826cf801986baa68b1e71214636211e476c2bd9d53cf603b891164caa1d008c",
+      "projected_remaining_bytes": 17888809439
+    },
+    {
+      "family": "aarecords",
+      "shard": 3,
+      "expected": 5298353,
+      "verified": {
+        "display": 10000,
+        "text": 89313,
+        "exact": 102427
+      },
+      "prefix_sha256": "af3abb69ccbf561eccd98a7d53a75c768db8c7898b9a486a07f2f6219823ee84",
+      "raw_prefix_bytes": 33554432,
+      "reference_bytes": 8687616,
+      "compact_bytes": 3432448,
+      "allocated_bytes": 3432448,
+      "text": 364080,
+      "exact": 810098,
+      "display": 1835483,
+      "sha256": "f72610ceffc698bc06d5ce6b1f4597f5534dc8802808b2499393373be641bb49",
+      "projected_remaining_bytes": 1818632116
+    },
+    {
+      "family": "aarecords_journals",
+      "shard": 3,
+      "expected": 7973152,
+      "verified": {
+        "display": 10000,
+        "text": 154668,
+        "exact": 98483
+      },
+      "prefix_sha256": "38a689bb6f7e28049906433ace58563a815e2dee8d8f829de0e0ee7f0355017c",
+      "raw_prefix_bytes": 12582912,
+      "reference_bytes": 8982528,
+      "compact_bytes": 3589120,
+      "allocated_bytes": 3592192,
+      "text": 491780,
+      "exact": 691773,
+      "display": 1960382,
+      "sha256": "811e1b99190e0e366279a8e1d31131f07f6e64c5ab42cddb403957d52cbc82e6",
+      "projected_remaining_bytes": 2864109283
+    },
+    {
+      "family": "aarecords_metadata",
+      "shard": 3,
+      "expected": 114045967,
+      "verified": {
+        "display": 10000,
+        "text": 105570,
+        "exact": 32940
+      },
+      "prefix_sha256": "461ba1343869e128e9dff6d4f10bb3e278c7c6037c9d49f38aefaff45317bc59",
+      "raw_prefix_bytes": 7340032,
+      "reference_bytes": 3584000,
+      "compact_bytes": 1616896,
+      "allocated_bytes": 1617920,
+      "text": 417994,
+      "exact": 67122,
+      "display": 875600,
+      "sha256": "98f2e70a4e0e793419d46f5edde5fbe56efe4e58d8ae703117497999925ff623",
+      "projected_remaining_bytes": 18451725093
+    },
+    {
+      "family": "aarecords",
+      "shard": 4,
+      "expected": 5304176,
+      "verified": {
+        "display": 10000,
+        "text": 88414,
+        "exact": 100872
+      },
+      "prefix_sha256": "8a6c29540b7f193b4a327662b62c2a401eebca1895a2362e037c1ae219b97d38",
+      "raw_prefix_bytes": 33554432,
+      "reference_bytes": 8626176,
+      "compact_bytes": 3410944,
+      "allocated_bytes": 3411968,
+      "text": 361857,
+      "exact": 797567,
+      "display": 1831721,
+      "sha256": "913258e11fa04d8f24664fa2da22dfc716b4fea721a65011365afc148ec42e6f",
+      "projected_remaining_bytes": 1809767878
+    },
+    {
+      "family": "aarecords_journals",
+      "shard": 4,
+      "expected": 7976031,
+      "verified": {
+        "display": 10000,
+        "text": 154698,
+        "exact": 98565
+      },
+      "prefix_sha256": "78fb6a06c659c3c0aabbd2982ff4de01d914e14e2fd71709cdee3c211309b38f",
+      "raw_prefix_bytes": 12582912,
+      "reference_bytes": 8847360,
+      "compact_bytes": 3585024,
+      "allocated_bytes": 3588096,
+      "text": 496465,
+      "exact": 691889,
+      "display": 1951537,
+      "sha256": "9ffc20c7d3eb720ef637b8441cad4aea8eb076bb10ebe22131d5022d39ef48ac",
+      "projected_remaining_bytes": 2861876493
+    },
+    {
+      "family": "aarecords_metadata",
+      "shard": 4,
+      "expected": 114054989,
+      "verified": {
+        "display": 10000,
+        "text": 114212,
+        "exact": 33410
+      },
+      "prefix_sha256": "7fec16faa17634e31d0fb8aab510800477b48a6f1382da707ad3a5bf32e81716",
+      "raw_prefix_bytes": 7340032,
+      "reference_bytes": 3362816,
+      "compact_bytes": 1423360,
+      "allocated_bytes": 1425408,
+      "text": 344561,
+      "exact": 63820,
+      "display": 784822,
+      "sha256": "e79dc33300dd1ac3e0417aad7f3aa0d25a1fa2505c66ea775c094e1fdbe3f752",
+      "projected_remaining_bytes": 16257489377
+    },
+    {
+      "family": "aarecords",
+      "shard": 5,
+      "expected": 5305986,
+      "verified": {
+        "display": 10000,
+        "text": 88166,
+        "exact": 100025
+      },
+      "prefix_sha256": "1eb1512f42b3f2aecee8e8398ce03060f8dee1b8fd62235bc47c225b4b9ffd04",
+      "raw_prefix_bytes": 33554432,
+      "reference_bytes": 8556544,
+      "compact_bytes": 3374080,
+      "allocated_bytes": 3375104,
+      "text": 363245,
+      "exact": 791427,
+      "display": 1802701,
+      "sha256": "a35d4214d941da6c1a7305a83b038418d8876f9062c733fa9c9d5861ee7e0821",
+      "projected_remaining_bytes": 1790825458
+    },
+    {
+      "family": "aarecords_journals",
+      "shard": 5,
+      "expected": 7971666,
+      "verified": {
+        "display": 10000,
+        "text": 153573,
+        "exact": 97689
+      },
+      "prefix_sha256": "af7ee273ad2d9295add7eb366b6a36aea81727785c1e569c839cf42e4e5032fc",
+      "raw_prefix_bytes": 12582912,
+      "reference_bytes": 8904704,
+      "compact_bytes": 3584000,
+      "allocated_bytes": 3584000,
+      "text": 492922,
+      "exact": 689656,
+      "display": 1950618,
+      "sha256": "e735372505ea3ee17d8a8d62b06fbc294df20d5bc68259ca42f8377ae73d9818",
+      "projected_remaining_bytes": 2857045095
+    },
+    {
+      "family": "aarecords_metadata",
+      "shard": 5,
+      "expected": 114034184,
+      "verified": {
+        "display": 10000,
+        "text": 116551,
+        "exact": 36383
+      },
+      "prefix_sha256": "1e410092310a169c64cdba327044bfdbdc4c31b55d66896ccdd779bf250c4dd2",
+      "raw_prefix_bytes": 7340032,
+      "reference_bytes": 3633152,
+      "compact_bytes": 1591296,
+      "allocated_bytes": 1593344,
+      "text": 392331,
+      "exact": 81652,
+      "display": 857837,
+      "sha256": "135cfc66dacf65047e1f50826c68cf391585c4a6a49df2102e1bddd0297b1240",
+      "projected_remaining_bytes": 18169568288
+    },
+    {
+      "family": "aarecords",
+      "shard": 6,
+      "expected": 5303436,
+      "verified": {
+        "display": 10000,
+        "text": 90041,
+        "exact": 101920
+      },
+      "prefix_sha256": "af978a123545e5d047ca0f460b628ed9fd3eb8ea56bbf4acd864b15a971705da",
+      "raw_prefix_bytes": 33554432,
+      "reference_bytes": 8798208,
+      "compact_bytes": 3453952,
+      "allocated_bytes": 3457024,
+      "text": 367596,
+      "exact": 806232,
+      "display": 1844573,
+      "sha256": "8486f16c0c2b3c5edda5ff0966dbef5aa6b5fad8f4c8901d7ef96fae4271be47",
+      "projected_remaining_bytes": 1833410554
+    },
+    {
+      "family": "aarecords_journals",
+      "shard": 6,
+      "expected": 7974027,
+      "verified": {
+        "display": 10000,
+        "text": 155145,
+        "exact": 99203
+      },
+      "prefix_sha256": "df503a544d01267e3fde5e04f9b98ff13eb2ef269f7449bd2f4d3baa14345a70",
+      "raw_prefix_bytes": 12582912,
+      "reference_bytes": 8982528,
+      "compact_bytes": 3615744,
+      "allocated_bytes": 3616768,
+      "text": 497396,
+      "exact": 700926,
+      "display": 1969214,
+      "sha256": "10bef0b7c6427f5be544c2dc4f40d722e66e9fb0be64135ee3e81463e3ca26a6",
+      "projected_remaining_bytes": 2884020569
+    },
+    {
+      "family": "aarecords_metadata",
+      "shard": 6,
+      "expected": 114036622,
+      "verified": {
+        "display": 10000,
+        "text": 113282,
+        "exact": 33761
+      },
+      "prefix_sha256": "5822118d665af494a7a845f4a9bc53be620db4c737b352bcda2b08b61f73d389",
+      "raw_prefix_bytes": 7340032,
+      "reference_bytes": 3399680,
+      "compact_bytes": 1423360,
+      "allocated_bytes": 1425408,
+      "text": 338123,
+      "exact": 64837,
+      "display": 783965,
+      "sha256": "ad2e93b32139c0a1209400646217d928ce03b6f55b6f00ab9224aeacb90ff8cd",
+      "projected_remaining_bytes": 16254871330
+    },
+    {
+      "family": "aarecords",
+      "shard": 7,
+      "expected": 5300803,
+      "verified": {
+        "display": 10000,
+        "text": 89167,
+        "exact": 103341
+      },
+      "prefix_sha256": "752d894aafb5280fc6e144bc1c70ac28f4cfe16905df45caa128dc6fc7621b1a",
+      "raw_prefix_bytes": 33554432,
+      "reference_bytes": 8773632,
+      "compact_bytes": 3466240,
+      "allocated_bytes": 3469312,
+      "text": 367347,
+      "exact": 815135,
+      "display": 1859684,
+      "sha256": "57a8677145422656c90f09b60652526e647fbca1c812d2130a577cd7a6dd0d33",
+      "projected_remaining_bytes": 1839013946
+    },
+    {
+      "family": "aarecords_journals",
+      "shard": 7,
+      "expected": 7974894,
+      "verified": {
+        "display": 10000,
+        "text": 152558,
+        "exact": 98580
+      },
+      "prefix_sha256": "a7904b5576af2312491a720c54ec804ec2be1086c1d5135e72e0151ce993ec0a",
+      "raw_prefix_bytes": 12582912,
+      "reference_bytes": 8990720,
+      "compact_bytes": 3584000,
+      "allocated_bytes": 3584000,
+      "text": 489366,
+      "exact": 695483,
+      "display": 1958287,
+      "sha256": "501021332a3bf99a798f0e68baffe75b84fb4330c57e458caa3cd775c831ccf4",
+      "projected_remaining_bytes": 2858202010
+    },
+    {
+      "family": "aarecords_metadata",
+      "shard": 7,
+      "expected": 114040783,
+      "verified": {
+        "display": 10000,
+        "text": 117832,
+        "exact": 32168
+      },
+      "prefix_sha256": "b172790e2afab6a49101605d72730e3a82f9e68d47992f0dd199e48cfa967ddd",
+      "raw_prefix_bytes": 7340032,
+      "reference_bytes": 3375104,
+      "compact_bytes": 1456128,
+      "allocated_bytes": 1458176,
+      "text": 362321,
+      "exact": 53526,
+      "display": 796925,
+      "sha256": "0587f7cd7c8ad8896b641c43e0381488d772c75d6aeb3ddb54ade7f3881613c1",
+      "projected_remaining_bytes": 16629153280
+    },
+    {
+      "family": "aarecords",
+      "shard": 8,
+      "expected": 5302617,
+      "verified": {
+        "display": 10000,
+        "text": 88231,
+        "exact": 103013
+      },
+      "prefix_sha256": "11c896d4c4fc7b64bda42b343e92162ba7a4a6fd767edd6ce979192136112168",
+      "raw_prefix_bytes": 33554432,
+      "reference_bytes": 8765440,
+      "compact_bytes": 3438592,
+      "allocated_bytes": 3440640,
+      "text": 361913,
+      "exact": 812976,
+      "display": 1840192,
+      "sha256": "e6e899ebe1fa4170221377b3b8379aa3d6b9e8c0f8d7201ff00fcd6e8ac3d539",
+      "projected_remaining_bytes": 1824439616
+    },
+    {
+      "family": "aarecords_journals",
+      "shard": 8,
+      "expected": 7970895,
+      "verified": {
+        "display": 10000,
+        "text": 155013,
+        "exact": 98904
+      },
+      "prefix_sha256": "4cb1b74da24c925edb27c7b28bc663194c79f74353a5f87f474f3c6cc5352915",
+      "raw_prefix_bytes": 12582912,
+      "reference_bytes": 8855552,
+      "compact_bytes": 3617792,
+      "allocated_bytes": 3620864,
+      "text": 497376,
+      "exact": 697504,
+      "display": 1974363,
+      "sha256": "d5caa48ff4d29fe7ea21a42a06e572ab05e04fccc01d65f1222fa0bdffb9492e",
+      "projected_remaining_bytes": 2886152676
+    },
+    {
+      "family": "aarecords_metadata",
+      "shard": 8,
+      "expected": 114041612,
+      "verified": {
+        "display": 10000,
+        "text": 113289,
+        "exact": 33508
+      },
+      "prefix_sha256": "5c5811252b8aed06f22d25cd0acd886094457407b49f237f02cdb4d077a9111c",
+      "raw_prefix_bytes": 7340032,
+      "reference_bytes": 3391488,
+      "compact_bytes": 1434624,
+      "allocated_bytes": 1437696,
+      "text": 344223,
+      "exact": 65786,
+      "display": 786601,
+      "sha256": "d04adfb9e3f3da1c7aaf94a598a5c97c55a226057d5dbfd18e861f371f61b950",
+      "projected_remaining_bytes": 16395716941
+    },
+    {
+      "family": "aarecords",
+      "shard": 9,
+      "expected": 5306500,
+      "verified": {
+        "display": 10000,
+        "text": 90004,
+        "exact": 102647
+      },
+      "prefix_sha256": "57bf8f2c36d99e6455e9114776b9cab5520c687270c50df53fd05a1bb40a5d5b",
+      "raw_prefix_bytes": 33554432,
+      "reference_bytes": 8802304,
+      "compact_bytes": 3474432,
+      "allocated_bytes": 3477504,
+      "text": 369381,
+      "exact": 811983,
+      "display": 1855634,
+      "sha256": "ee7e4d4de61d39fd5cafae917f80f010404612248c682e6a5318ff35d164a98f",
+      "projected_remaining_bytes": 1845337498
+    },
+    {
+      "family": "aarecords_journals",
+      "shard": 9,
+      "expected": 7980148,
+      "verified": {
+        "display": 10000,
+        "text": 154050,
+        "exact": 98420
+      },
+      "prefix_sha256": "ca0828b0bd1c9e5f354c2eaf66ac36dada9979da161afb8f7b2e1f81a3c6d8c9",
+      "raw_prefix_bytes": 12582912,
+      "reference_bytes": 8941568,
+      "compact_bytes": 3616768,
+      "allocated_bytes": 3616768,
+      "text": 493136,
+      "exact": 693624,
+      "display": 1965623,
+      "sha256": "9114c86f5c941969865a8318ee92e413b134b894d40cd31b4bb0069cf7ca130f",
+      "projected_remaining_bytes": 2886234393
+    },
+    {
+      "family": "aarecords_metadata",
+      "shard": 9,
+      "expected": 114037699,
+      "verified": {
+        "display": 10000,
+        "text": 120318,
+        "exact": 33883
+      },
+      "prefix_sha256": "542c15f7fe737264f0007ee2dcab423ee8b6f06aa1ab03bb17fe7c8c9fe9d881",
+      "raw_prefix_bytes": 7340032,
+      "reference_bytes": 3567616,
+      "compact_bytes": 1537024,
+      "allocated_bytes": 1540096,
+      "text": 379373,
+      "exact": 66075,
+      "display": 839478,
+      "sha256": "cf5a5f4d5acd4e83d693d06277974ef82b2813f1d31a8f37e2a9843f55794d91",
+      "projected_remaining_bytes": 17562900408
+    },
+    {
+      "family": "aarecords",
+      "shard": 10,
+      "expected": 5299981,
+      "verified": {
+        "display": 10000,
+        "text": 87878,
+        "exact": 100956
+      },
+      "prefix_sha256": "42f2c307e92cb555529589f2495457b48ba84f8cb7ea72228d0bdf57c5c658a2",
+      "raw_prefix_bytes": 33554432,
+      "reference_bytes": 8654848,
+      "compact_bytes": 3399680,
+      "allocated_bytes": 3399680,
+      "text": 356320,
+      "exact": 802603,
+      "display": 1818234,
+      "sha256": "3b3d3aabee7e2ea932000d351ce66e4b4061871f0776311f4c982ff1f35310ee",
+      "projected_remaining_bytes": 1801823941
+    },
+    {
+      "family": "aarecords_journals",
+      "shard": 10,
+      "expected": 7973437,
+      "verified": {
+        "display": 10000,
+        "text": 154106,
+        "exact": 98139
+      },
+      "prefix_sha256": "6361070405ebfefa842c64a3f3911cb54c7f92d22c1346009e98037de94c338b",
+      "raw_prefix_bytes": 12582912,
+      "reference_bytes": 8953856,
+      "compact_bytes": 3571712,
+      "allocated_bytes": 3571712,
+      "text": 490702,
+      "exact": 689814,
+      "display": 1946609,
+      "sha256": "251c53b0c0e2a03a13955efa06b7e51e3b5d6e4da9c77f0b32476bb2eed8bfab",
+      "projected_remaining_bytes": 2847882062
+    },
+    {
+      "family": "aarecords_metadata",
+      "shard": 10,
+      "expected": 114036235,
+      "verified": {
+        "display": 10000,
+        "text": 123893,
+        "exact": 32758
+      },
+      "prefix_sha256": "3ac7b93272ff38e12b40e88b1585ee831b957319871e395cd87bc439ae66ee47",
+      "raw_prefix_bytes": 7340032,
+      "reference_bytes": 3547136,
+      "compact_bytes": 1547264,
+      "allocated_bytes": 1548288,
+      "text": 387507,
+      "exact": 58212,
+      "display": 834253,
+      "sha256": "39955ac08e0bef9d1938156b6678971693ee0cb4bbccaaaaead6e79f2dcf4ad3",
+      "projected_remaining_bytes": 17656093422
+    },
+    {
+      "family": "aarecords",
+      "shard": 11,
+      "expected": 5301121,
+      "verified": {
+        "display": 10000,
+        "text": 88363,
+        "exact": 102685
+      },
+      "prefix_sha256": "a66344c65bf2a7a2ae41dbcc0a01c4456604cb56c3ba20357bd7f55ccabca5e5",
+      "raw_prefix_bytes": 33554432,
+      "reference_bytes": 8761344,
+      "compact_bytes": 3428352,
+      "allocated_bytes": 3428352,
+      "text": 359846,
+      "exact": 806363,
+      "display": 1828906,
+      "sha256": "b6e48dae1d80e997b87827dc78b68cadc381d4475e7484e20c87eb2a6bf5b752",
+      "projected_remaining_bytes": 1817410879
+    },
+    {
+      "family": "aarecords_journals",
+      "shard": 11,
+      "expected": 7972044,
+      "verified": {
+        "display": 10000,
+        "text": 153409,
+        "exact": 98399
+      },
+      "prefix_sha256": "8d2da290ba541117d8f9bb9913549b980bb72c0d22f0af41f2f47c37d3e03bd0",
+      "raw_prefix_bytes": 12582912,
+      "reference_bytes": 8929280,
+      "compact_bytes": 3581952,
+      "allocated_bytes": 3584000,
+      "text": 492111,
+      "exact": 693919,
+      "display": 1959669,
+      "sha256": "4a18b1abad87547e5dcf682ffe0dd0b8cc861a1ab13616a2cc2e92321756f897",
+      "projected_remaining_bytes": 2857180570
+    },
+    {
+      "family": "aarecords_metadata",
+      "shard": 11,
+      "expected": 114046047,
+      "verified": {
+        "display": 10000,
+        "text": 117558,
+        "exact": 32654
+      },
+      "prefix_sha256": "e48621549f6541a2be990934645e3a3439a83a233d95aad3427e8555b67a9f9e",
+      "raw_prefix_bytes": 7340032,
+      "reference_bytes": 3399680,
+      "compact_bytes": 1455104,
+      "allocated_bytes": 1458176,
+      "text": 359679,
+      "exact": 59013,
+      "display": 797112,
+      "sha256": "3861dbdb70c32e2accf1a690c0e5a59cac02f396a274355ec5dacf826b00a71c",
+      "projected_remaining_bytes": 16629920864
+    }
+  ],
+  "queries": [
+    [
+      "quantum",
+      "",
+      "",
+      0
+    ],
+    [
+      "quantum",
+      "",
+      "",
+      15
+    ],
+    [
+      "the",
+      "",
+      "",
+      200
+    ],
+    [
+      "a*",
+      "",
+      "",
+      0
+    ],
+    [
+      "do*",
+      "",
+      "",
+      40
+    ],
+    [
+      "science history",
+      "",
+      "",
+      0
+    ],
+    [
+      "",
+      "quant*",
+      "",
+      0
+    ],
+    [
+      "",
+      "",
+      "smith",
+      0
+    ],
+    [
+      "",
+      "the",
+      "smith",
+      0
+    ],
+    [
+      "caf\u00e9",
+      "",
+      "",
+      0
+    ],
+    [
+      "cafe",
+      "",
+      "",
+      0
+    ],
+    [
+      "\u96ea",
+      "",
+      "",
+      0
+    ],
+    [
+      "oclc:22366642",
+      "",
+      "",
+      0
+    ],
+    [
+      "aarecord_id:oclc:22366642",
+      "",
+      "",
+      0
+    ],
+    [
+      "doi:10.1016/0040-4039(76)80119-0",
+      "",
+      "",
+      0
+    ],
+    [
+      "10.1016/0040-4039(76)80119-0",
+      "nonexistent",
+      "",
+      0
+    ],
+    [
+      "absentneedlexyz",
+      "",
+      "",
+      0
+    ],
+    [
+      "",
+      "",
+      "",
+      0
+    ],
+    [
+      "the",
+      "",
+      "",
+      5000
+    ],
+    [
+      "a*",
+      "",
+      "",
+      10000
+    ]
+  ],
+  "hits": [
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    20,
+    0,
+    1,
+    1,
+    1,
+    0,
+    0,
+    0,
+    20,
+    20
+  ],
+  "python": "3.15.1",
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "sqlite": "3.53.1",
+  "zstd": "1.5.7",
+  "rows_per_display": 32,
+  "keys_per_chunk": 128,
+  "free_bytes": 318145175552,
+  "peak_rss_bytes": 97271808
+}
