@@ -197,11 +197,13 @@ space admission, streaming download/build, and search for the 36 pinned
 raw shards. Admission budgets the 246.0 GiB forecast, a 20 GiB reserve, an
 8 GiB scratch allowance and a staging allowance equal to the remaining bytes
 of the largest missing compressed shard; each shard has a SQLite byte cap
-and the scratch directory is charged against its limit. Downloads stage one
-compressed shard at a time, resume with HTTP range requests from the staged
-offset, retry transient failures with backoff and leave a completed stage in
-place if the build fails; the stage is removed after atomic publication and
-checksum-verified before use. The 10k reference builds peaked at 0.48–1.25
+and the scratch directory is charged against its limit. Downloads build
+directly from the compressed stream while teeing one staged shard at a time,
+resume dropped transfers with HTTP range requests without restarting the
+build, retry transient failures with backoff and leave a staged prefix or
+completed stage in place if the build fails; the stage is removed after
+atomic publication and checksum-verified before use. The 10k reference builds
+peaked at 0.48–1.25
 MiB of compressed posting-run scratch per sample; the metadata-only sample
 peaked at 0.48 MiB, extrapolating to roughly 5.4 GiB at full shard scale
 before merge overhead. The first full shard, `aarecords__0` (5,303,492 rows,
@@ -212,12 +214,15 @@ and check-space reported 323.4 GiB required against 349.8 GiB free, 26.4 GiB
 headroom including reserve, scratch and the 51.1 GiB staging allowance. The
 other 35 shards remain open.
 
-Posting chunks are capped at 4 MiB decoded and 128 keys, with a single
-large posting list split into ordered parts. A 10,050-row streaming
-segment matched the SQLite reference across pagination, Unicode, exact
-claims, prefix queries and a split-posting case; rebuilding the same
-stream produced identical segment bytes. Full-shard latency, cold reads,
-Linux musl and interruption-at-scale checks remain open.
+Production builds use zstd level 9 and 1024-key chunk frames, capped at
+4 MiB decoded, with a single large posting list split into ordered parts.
+On the 10k-row sample fixtures this lowered segment size 12–14% relative to
+128-key frames and roughly halved build time relative to level 15 in
+same-session busy-host measurements. A 10,050-row streaming segment matched
+the SQLite reference across pagination, Unicode, exact claims, prefix
+queries and a split-posting case; rebuilding the same stream produced
+identical segment bytes. Full-shard latency, cold reads, Linux musl and
+interruption-at-scale checks remain open.
 
 ## Stratified shard sample
 

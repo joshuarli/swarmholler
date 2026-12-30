@@ -26,6 +26,9 @@ class FakeResponse:
     def __enter__(self) -> "FakeResponse":
         return self
 
+    def close(self) -> None:
+        self.stream.close()
+
     def __exit__(self, exc_type: type[BaseException] | None,
                  exc: BaseException | None, traceback: types.TracebackType | None) -> None:
         self.stream.close()
@@ -181,6 +184,114 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(requests, ["bytes=7-"])
         self.assertFalse(stage.exists())
         self.assertTrue((root / "aarecords__4.db").is_file())
+
+    def test_mid_build_range_refusal_restarts_from_zero(self):
+        part, payload = self.fixture("aarecords", 4, 12)
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "catalog"
+        split = len(payload) // 2
+        ranges: list[str | None] = []
+        full_requests = 0
+
+        def fake_urlopen(request: urllib.request.Request, timeout: int) -> FakeResponse:
+            nonlocal full_requests
+            range_header = request.get_header("Range")
+            ranges.append(range_header)
+            if range_header is not None:
+                return FakeResponse(payload, status=200,
+                                    headers={"Content-Length": str(len(payload))})
+            full_requests += 1
+            data = payload[:split] if full_requests == 1 else payload
+            return FakeResponse(data, status=200,
+                                headers={"Content-Length": str(len(payload))})
+
+        with (
+            patch.object(sync.urllib.request, "urlopen", side_effect=fake_urlopen),
+            patch.object(sync, "ordered_partitions", return_value=[part]),
+            patch.object(sync, "projections", return_value={("aarecords", 4): 1 << 20}),
+            patch.object(sync, "RESERVE", 1),
+            patch.object(sync, "SCRATCH_LIMIT", 1 << 20),
+            patch.object(sync.time, "sleep") as sleep,
+        ):
+            count = sync.download_shard(part, root, timeout=30)
+            self.assertEqual(count, 12)
+            self.assertEqual(len(sync.search("Stream", root=root)), 12)
+        self.assertEqual(ranges, [None, f"bytes={split}-", None])
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [5, 5])
+        self.assertFalse(sync.staging_path(root, part).exists())
+
+
+    def test_partial_stage_survives_build_failure(self):
+        part, payload = self.fixture("aarecords_metadata", 3, 10)
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "catalog"
+        stage = sync.staging_path(root, part)
+        split = len(payload) // 2
+        stage.parent.mkdir(parents=True)
+        stage.write_bytes(payload[:split])
+
+        def fake_urlopen(request: urllib.request.Request, timeout: int) -> FakeResponse:
+            self.assertEqual(request.get_header("Range"), f"bytes={split}-")
+            return FakeResponse(payload[split:], status=206,
+                                headers={
+                                    "Content-Length": str(len(payload) - split),
+                                    "Content-Range": f"bytes {split}-{len(payload) - 1}/{len(payload)}",
+                                })
+
+        def failing_import(stream: sync._StagedStream, *args: object, **kwargs: object) -> int:
+            while stream.read(1 << 20):
+                pass
+            raise OSError("build failed")
+
+        with (
+            patch.object(sync.urllib.request, "urlopen", side_effect=fake_urlopen),
+            patch.object(sync, "projections", return_value={("aarecords_metadata", 3): 1 << 20}),
+            patch.object(sync, "RESERVE", 1),
+            patch.object(sync, "SCRATCH_LIMIT", 1 << 20),
+        ):
+            with patch.object(sync.compact, "import_stream", side_effect=failing_import):
+                with self.assertRaisesRegex(OSError, "build failed"):
+                    sync.download_shard(part, root, timeout=30)
+            self.assertEqual(stage.read_bytes(), payload)
+            with patch.object(sync.urllib.request, "urlopen",
+                              side_effect=AssertionError("network must not be used")):
+                self.assertEqual(sync.download_shard(part, root, timeout=30), 10)
+        self.assertFalse(stage.exists())
+        self.assertTrue((root / "aarecords_metadata__3.db").is_file())
+
+    def test_close_closes_all_handles_after_writer_error(self):
+        part, payload = self.fixture("aarecords", 4, 5)
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "catalog"
+        stage = sync.staging_path(root, part)
+        stage.parent.mkdir(parents=True)
+        split = len(payload) // 2
+        stage.write_bytes(payload[:split])
+        response = FakeResponse(payload[split:], status=206,
+                                headers={
+                                    "Content-Length": str(len(payload) - split),
+                                    "Content-Range": f"bytes {split}-{len(payload) - 1}/{len(payload)}",
+                                })
+        with patch.object(sync, "_open_response", return_value=(response, split)):
+            stream = sync._StagedStream(part, stage, timeout=30, max_retries=None,
+                                        byte_progress=None, log=None)
+        reader = stream.reader
+        writer = stream.writer
+        self.assertIsNotNone(reader)
+        self.assertIsNotNone(writer)
+        assert writer is not None
+        original_close = writer.close
+
+        def failing_close() -> None:
+            original_close()
+            raise OSError("flush failed")
+
+        with patch.object(writer, "close", side_effect=failing_close):
+            with self.assertRaisesRegex(OSError, "flush failed"):
+                stream.close()
+        assert reader is not None
+        self.assertTrue(reader.closed)
+        self.assertTrue(response.stream.closed)
+        self.assertIsNone(stream.reader)
+        self.assertIsNone(stream.writer)
+        self.assertIsNone(stream.response)
 
     def test_retry_limit_keeps_partial_for_resume(self):
         part, payload = self.fixture("aarecords", 4, 5)

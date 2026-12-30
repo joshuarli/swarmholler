@@ -9,17 +9,17 @@ import json
 from pathlib import Path
 import sqlite3
 import tempfile
-from typing import IO
+from typing import IO, cast
 
 from catalog_query import query_tokens
 from catalog_types import object_fields
-from metadata import Coordinate, Core, DISPLAY, FIELDS, LOOKUP
+from metadata import Coordinate, Core, DISPLAY, FIELDS, LOOKUP, TECHNICAL
 import metadata_core as core
 from native_aa import HashingReader, MAX_RECORD_BYTES, ReadableBytes, publish_database
 
 ROWS = 32
 DICT_SIZE = 65536
-CHUNK = 128
+CHUNK = 1024
 CHUNK_BYTES = 4 << 20
 RUN_BLOCK_BYTES = 256 << 10
 RUN_OPTIONS: dict[int, int] = {zstd.CompressionParameter.compression_level: 3}
@@ -32,8 +32,10 @@ TRAIN_BYTES = 32 << 20
 PROGRESS_ROWS = 100_000
 DISPLAY_KEYS = sorted(DISPLAY - {"content_type_additional"})
 SEARCH_KEYS = sorted(LOOKUP - {"search_" + name for name in FIELDS})
+CORE_DISPLAY_KEYS = tuple(sorted(DISPLAY))
+CORE_LOOKUP_KEYS = tuple(sorted(LOOKUP))
 COLUMNS = {"title": 1, "author": 2, "": 3}
-OPTIONS: dict[int, int] = {zstd.CompressionParameter.compression_level: 15,
+OPTIONS: dict[int, int] = {zstd.CompressionParameter.compression_level: 9,
                            zstd.CompressionParameter.checksum_flag: 1}
 FTS_SCHEMA = """
 CREATE VIRTUAL TABLE batch USING fts5(
@@ -574,6 +576,14 @@ def _merge_to_run(paths: Sequence[Path], destination: Path, scratch: _Scratch,
         writer.close()
 
 
+class _Compressor:
+    def __init__(self, dictionary: zstd.ZstdDict | None = None) -> None:
+        self.engine = zstd.ZstdCompressor(options=OPTIONS, zstd_dict=dictionary)
+
+    def compress(self, data: bytes) -> bytes:
+        return self.engine.compress(data) + self.engine.flush(zstd.ZstdCompressor.FLUSH_FRAME)
+
+
 class _ChunkWriter:
     def __init__(self, db: sqlite3.Connection, bits: int, rows: int, keys_per_chunk: int,
                  chunk_bytes: int = CHUNK_BYTES) -> None:
@@ -582,6 +592,7 @@ class _ChunkWriter:
         self.rows = rows
         self.max_keys = keys_per_chunk
         self.chunk_bytes = chunk_bytes
+        self.compressor = _Compressor()
         self.raw = bytearray()
         self.keys_in_frame = 0
         self.last_key: bytes | None = None
@@ -625,7 +636,7 @@ class _ChunkWriter:
             raise ValueError("Missing chunk high key")
         high = self.last_key
         part = self.previous_part + 1 if high == self.previous_high else 0
-        frame = zstd.compress(bytes(self.raw), options=OPTIONS)
+        frame = self.compressor.compress(bytes(self.raw))
         self.db.execute("INSERT INTO chunks VALUES(?,?,?,?)", (self.bits, high, part, frame))
         self.total += len(frame)
         self.previous_high = high
@@ -675,6 +686,7 @@ def build_rows(rows_iter: Iterable[Core], db: sqlite3.Connection, prefix: core.P
         buffered_bytes = 0
         block_rows: list[bytes] = []
         dictionary: zstd.ZstdDict | None = None
+        display_compressor: _Compressor | None = None
         block_number = 0
         display_shared = 0
         display_plain = 0
@@ -748,7 +760,9 @@ def build_rows(rows_iter: Iterable[Core], db: sqlite3.Connection, prefix: core.P
             raw = b"\n".join(block_rows)
             if len(raw) > core.BLOCK_LIMIT:
                 raise ValueError("Metadata display block exceeds decode limit")
-            frame = zstd.compress(raw, options=OPTIONS, zstd_dict=dictionary)
+            if display_compressor is None:
+                raise ValueError("Missing display compressor")
+            frame = display_compressor.compress(raw)
             db.execute("INSERT INTO display VALUES(?,?)", (block_number, frame))
             display_shared += len(frame)
             if measure_plain:
@@ -757,12 +771,13 @@ def build_rows(rows_iter: Iterable[Core], db: sqlite3.Connection, prefix: core.P
             block_rows.clear()
 
         def finish_dictionary() -> None:
-            nonlocal dictionary, display_shared, buffered_bytes
+            nonlocal dictionary, display_compressor, display_shared, buffered_bytes
             if dictionary is not None:
                 return
             if not buffered:
                 raise ValueError("No records found")
             dictionary = _train_dictionary(buffered)
+            display_compressor = _Compressor(dictionary)
             db.execute("INSERT INTO header VALUES(?,?,?,?,?)",
                        (prefix.key, prefix.sha256, prefix.rows, rows_per_block,
                         dictionary.dict_content))
@@ -999,6 +1014,41 @@ def verify(source: sqlite3.Connection, db: sqlite3.Connection, prefix: core.Pref
     return counts
 
 
+def _stream_core(raw: object, origin: Coordinate) -> Core:
+    if not isinstance(raw, dict):
+        raise TypeError("catalog record must be a JSON object")
+    envelope = cast(dict[str, object], raw)
+    if envelope["_index"] != f"{origin.collection}__{origin.shard}":
+        raise ValueError("Unexpected source shard")
+    source_value = envelope["_source"]
+    if not isinstance(source_value, dict):
+        raise TypeError("catalog record must be a JSON object")
+    source = cast(dict[str, object], source_value)
+    rid = envelope["_id"]
+    if not isinstance(rid, str):
+        raise TypeError("_id must be text")
+    if not rid or source["id"] != rid:
+        raise ValueError("Inconsistent source ID")
+    data_value = source["file_unified_data"]
+    if not isinstance(data_value, dict):
+        raise TypeError("catalog record must be a JSON object")
+    data = cast(dict[str, object], data_value)
+    search_value = source.get("search_only_fields", {})
+    if not isinstance(search_value, dict):
+        raise TypeError("catalog record must be a JSON object")
+    search = cast(dict[str, object], search_value)
+    ids_value = data["identifiers_unified"]
+    if not isinstance(ids_value, dict):
+        raise TypeError("catalog record must be a JSON object")
+    ids = cast(dict[str, object], ids_value)
+    return Core(
+        origin,
+        rid,
+        {k: data[k] for k in CORE_DISPLAY_KEYS if k in data},
+        {k: search[k] for k in CORE_LOOKUP_KEYS if k in search},
+        {k: ids[k] for k in sorted(k for k in ids if k not in TECHNICAL)},
+    )
+
 def _stream_rows(stream: ReadableBytes, prefix: core.Prefix,
                  expected_sha256: str) -> Iterator[Core]:
     source = HashingReader(stream)
@@ -1011,7 +1061,7 @@ def _stream_rows(stream: ReadableBytes, prefix: core.Prefix,
                 raise EOFError(f"Missing metadata line {line}")
             if not raw.endswith(b"\n"):
                 raise ValueError(f"Missing or oversized metadata line {line}")
-            yield core.core(json.loads(raw), prefix.origin(line))
+            yield _stream_core(json.loads(raw), prefix.origin(line))
         if parsed.read(1):
             raise ValueError("Metadata stream has extra records")
     while source.read(1 << 20):

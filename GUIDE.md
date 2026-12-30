@@ -77,15 +77,17 @@ uses a different profile and has its own admission checks.
 ## Full metadata catalog
 
 `metadata_sync.py` streams all 36 pinned raw shards of the February 2026
-snapshot into independent compact segments in `metadata-full/`. It stages one
-compressed shard at a time under `metadata-full/.downloads/`, verifies each
-compressed shard against its pinned SHA-256 and row count, builds the
-searchable segment in bounded memory, and publishes it atomically. The staged
-shard is removed after publication; no decompressed JSON is stored.
-Interrupted or dropped transfers resume with HTTP range requests, and a
-completed staged shard survives a failed build so a rerun does not download it
-again. Corrupt staged files are discarded. Interrupted shards leave no
-published segment; reruns skip verified segments and continue.
+snapshot into independent compact segments in `metadata-full/`. It builds each
+segment directly from the compressed stream while teeing the bytes to a
+staged file under `metadata-full/.downloads/`, verifies the compressed shard
+against its pinned SHA-256 and row count, and publishes it atomically. The
+staged shard is removed after publication; no decompressed JSON is stored.
+Dropped transfers resume with HTTP range requests without restarting the
+in-progress build, and a staged prefix or completed staged shard survives a
+failed build so a rerun does not download it again. A server that refuses a
+mid-build range request restarts that shard cleanly from byte zero. Corrupt
+completed staged files are discarded. Interrupted shards leave no published
+segment; reruns skip verified segments and continue.
 
 The forecast comes from the 10,000-row-per-shard sample. Admission requires
 space for the projected remaining segments, a 20 GiB reserve, an 8 GiB

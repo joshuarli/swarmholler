@@ -1,7 +1,7 @@
 """Stream-download and qualify the full February 2026 metadata catalog."""
 
 from collections.abc import Callable
-from contextlib import closing
+from contextlib import ExitStack, closing
 import argparse
 import fcntl
 import hashlib
@@ -14,6 +14,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import IO, Protocol, cast
 
 from catalog_types import json_object, object_fields, text_field
 import metadata
@@ -197,55 +198,59 @@ def _parse_content_range(value: str) -> tuple[int, int, int]:
     return start, end, total
 
 
-def _download_range(part: metadata.Partition, path: Path, offset: int, timeout: int,
-                    byte_progress: Callable[[int, int], None] | None) -> None:
-    expected = part["bytes"]
+
+class _RangeUnsupported(Exception):
+    pass
+
+
+class _ResponseHeaders(Protocol):
+    def get(self, name: str, default: str | None = None) -> str | None: ...
+
+
+class _HTTPResponse(Protocol):
+    status: int
+    headers: _ResponseHeaders
+
+    def read(self, size: int, /) -> bytes: ...
+
+    def close(self) -> None: ...
+
+
+def _open_response(part: metadata.Partition, offset: int,
+                   timeout: int) -> tuple[_HTTPResponse, int]:
     headers = {"User-Agent": "swarmholler-metadata/1", "Accept-Encoding": "identity"}
     if offset:
         headers["Range"] = f"bytes={offset}-"
     request = urllib.request.Request(source_url(part), headers=headers)
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    response = cast(_HTTPResponse, urllib.request.urlopen(request, timeout=timeout))
+    try:
         status_code = getattr(response, "status", 200)
+        if not isinstance(status_code, int):
+            raise ValueError(f"Unexpected HTTP status for {part['name']}")
         if offset and status_code == 206:
             raw_range = response.headers.get("Content-Range")
             if raw_range is None:
                 raise ValueError(f"Missing Content-Range for {part['name']}")
             start, end, total = _parse_content_range(raw_range)
-            if (start, end, total) != (offset, expected - 1, expected):
+            if (start, end, total) != (offset, part["bytes"] - 1, part["bytes"]):
                 raise ValueError(
                     f"Unexpected Content-Range for {part['name']}: {raw_range}"
                 )
-            mode = "ab"
+            response_offset = offset
         elif status_code == 200:
-            if offset:
-                offset = 0
-            mode = "wb"
+            response_offset = 0
         else:
             raise ValueError(f"Unexpected HTTP status for {part['name']}: {status_code}")
         length = response.headers.get("Content-Length")
-        remaining = expected - offset
+        remaining = part["bytes"] - response_offset
         if length is not None and (not length.isdecimal() or int(length) != remaining):
             raise ValueError(
                 f"Unexpected Content-Length for {part['name']}: {length} != {remaining}"
             )
-        written = offset
-        reported = offset - (offset % BYTE_LOG_INTERVAL)
-        with path.open(mode) as target:
-            while True:
-                chunk = response.read(DOWNLOAD_CHUNK)
-                if not chunk:
-                    break
-                if written + len(chunk) > expected:
-                    raise ValueError(
-                        f"Metadata download for {part['name']} exceeded {expected} bytes"
-                    )
-                target.write(chunk)
-                written += len(chunk)
-                if byte_progress is not None and written - reported >= BYTE_LOG_INTERVAL:
-                    reported = written - (written % BYTE_LOG_INTERVAL)
-                    byte_progress(written, expected)
-        if written < expected:
-            raise EOFError(f"Truncated download for {part['name']}: {written}/{expected} bytes")
+        return response, response_offset
+    except BaseException:
+        response.close()
+        raise
 
 
 def _retryable(error: BaseException) -> bool:
@@ -255,49 +260,216 @@ def _retryable(error: BaseException) -> bool:
                               http.client.HTTPException, EOFError))
 
 
-def fetch_remote(part: metadata.Partition, path: Path, *, timeout: int,
-                 max_retries: int | None = None,
-                 byte_progress: Callable[[int, int], None] | None = None,
-                 log: Callable[[str], None] | None = None) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    expected = part["bytes"]
-    initial = path.stat().st_size if path.exists() else 0
-    if initial > expected:
-        path.unlink()
-        initial = 0
-    if log is not None and 0 < initial < expected:
-        log(f"Resuming {part['name']} at {initial / 2**30:.1f}/{expected / 2**30:.1f} GiB")
-    failures = 0
-    while True:
-        offset = path.stat().st_size if path.exists() else 0
-        if offset > expected:
-            path.unlink()
-            offset = 0
+class _StagedStream:
+    def __init__(self, part: metadata.Partition, path: Path, *, timeout: int,
+                 max_retries: int | None,
+                 byte_progress: Callable[[int, int], None] | None,
+                 log: Callable[[str], None] | None) -> None:
+        self.part = part
+        self.path = path
+        self.timeout = timeout
+        self.max_retries = max_retries
+        self.byte_progress = byte_progress
+        self.log = log
+        self.expected = part["bytes"]
+        self.position = 0
+        self.prefix_end = 0
+        self.buffer = b""
+        self.buffer_pos = 0
+        self.reader: IO[bytes] | None = None
+        self.writer: IO[bytes] | None = None
+        self.response: _HTTPResponse | None = None
+        self.failures = 0
+        self.reported = 0
+        self.closed = False
         try:
-            if offset == expected:
-                if _file_sha256(path) == part["sha256"]:
-                    return
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            size = path.stat().st_size if path.exists() else 0
+            if size > self.expected:
                 path.unlink()
-                raise ValueError(f"Downloaded metadata SHA-256 does not match for {part['name']}")
-            _download_range(part, path, offset, timeout, byte_progress)
-        except (OSError, ValueError, EOFError, http.client.HTTPException) as exc:
-            reset = False
-            if isinstance(exc, urllib.error.HTTPError) and exc.code == 416:
+                size = 0
+            self.reported = size - (size % BYTE_LOG_INTERVAL)
+            if size == self.expected:
+                if _file_sha256(path) != part["sha256"]:
+                    path.unlink()
+                    raise ValueError(
+                        f"Downloaded metadata SHA-256 does not match for {part['name']}"
+                    )
+                self.reader = path.open("rb")
+                self.prefix_end = size
+                return
+            response, response_offset = self._open_with_retry(size)
+            self.response = response
+            if size and response_offset == 0:
                 path.unlink(missing_ok=True)
-                reset = True
-            if not (reset or _retryable(exc)):
-                raise
-            failures += 1
-            if max_retries is not None and failures > max_retries:
-                raise
-            delay = min(RETRY_MAX_DELAY, RETRY_BASE_DELAY * 2 ** min(failures - 1, 4))
-            if log is not None:
-                current = path.stat().st_size if path.exists() else 0
-                log(
-                    f"Retrying {part['name']} at {current / 2**30:.1f}/"
-                    f"{expected / 2**30:.1f} GiB in {delay}s after {type(exc).__name__}"
+                size = 0
+                self.reported = 0
+            if response_offset == 0:
+                self.writer = path.open("wb")
+            else:
+                self.reader = path.open("rb")
+                self.writer = path.open("r+b")
+                self.writer.seek(size)
+                self.prefix_end = size
+        except BaseException:
+            self.close()
+            raise
+
+    def _fail(self, error: BaseException) -> None:
+        self.failures += 1
+        if self.max_retries is not None and self.failures > self.max_retries:
+            raise error
+        delay = min(RETRY_MAX_DELAY, RETRY_BASE_DELAY * 2 ** min(self.failures - 1, 4))
+        if self.log is not None:
+            current = self.path.stat().st_size if self.path.exists() else 0
+            self.log(
+                f"Retrying {self.part['name']} at {current / 2**30:.1f}/"
+                f"{self.expected / 2**30:.1f} GiB in {delay}s after {type(error).__name__}"
+            )
+        time.sleep(delay)
+
+    def _open_with_retry(self, offset: int) -> tuple[_HTTPResponse, int]:
+        while True:
+            try:
+                return _open_response(self.part, offset, self.timeout)
+            except urllib.error.HTTPError as exc:
+                if exc.code == 416 and offset:
+                    self.path.unlink(missing_ok=True)
+                    offset = 0
+                    continue
+                if not _retryable(exc):
+                    raise
+                self._fail(exc)
+            except (OSError, ValueError, EOFError, http.client.HTTPException) as exc:
+                if not _retryable(exc):
+                    raise
+                self._fail(exc)
+
+    def _reconnect(self, failure: BaseException | None) -> None:
+        self._close_response()
+        if failure is not None:
+            if not _retryable(failure):
+                raise failure
+            self._fail(failure)
+        offset = self.position
+        while True:
+            try:
+                response, response_offset = _open_response(self.part, offset, self.timeout)
+            except urllib.error.HTTPError as exc:
+                if exc.code == 416:
+                    raise _RangeUnsupported(
+                        f"Range became unavailable for {self.part['name']}"
+                    ) from exc
+                if not _retryable(exc):
+                    raise
+                self._fail(exc)
+                continue
+            except (OSError, ValueError, EOFError, http.client.HTTPException) as exc:
+                if not _retryable(exc):
+                    raise
+                self._fail(exc)
+                continue
+            if response_offset != offset:
+                response.close()
+                raise _RangeUnsupported(f"Server ignored range for {self.part['name']}")
+            self.response = response
+            if self.writer is not None:
+                self.writer.seek(offset)
+            return
+
+    def _close_response(self) -> None:
+        if self.response is not None:
+            response = self.response
+            self.response = None
+            response.close()
+
+    def _next_network_chunk(self) -> bytes:
+        while True:
+            if self.position >= self.expected:
+                self._close_response()
+                return b""
+            if self.response is None:
+                self._reconnect(None)
+            response = self.response
+            if response is None:
+                raise ValueError("Missing HTTP response")
+            try:
+                chunk = response.read(DOWNLOAD_CHUNK)
+            except (OSError, EOFError, http.client.HTTPException) as exc:
+                if not _retryable(exc):
+                    raise
+                self._reconnect(exc)
+                continue
+            if not chunk:
+                self._reconnect(EOFError(
+                    f"Truncated download for {self.part['name']}: "
+                    f"{self.position}/{self.expected} bytes"
+                ))
+                continue
+            if self.position + len(chunk) > self.expected:
+                raise ValueError(
+                    f"Metadata download for {self.part['name']} exceeded {self.expected} bytes"
                 )
-            time.sleep(delay)
+            if self.writer is None:
+                raise ValueError("Missing metadata staging writer")
+            self.writer.write(chunk)
+            self.writer.flush()
+            self.position += len(chunk)
+            if (self.byte_progress is not None
+                    and self.position - self.reported >= BYTE_LOG_INTERVAL):
+                self.reported = self.position - (self.position % BYTE_LOG_INTERVAL)
+                self.byte_progress(self.position, self.expected)
+            if self.position == self.expected:
+                self._close_response()
+            return chunk
+
+    def read(self, size: int, /) -> bytes:
+        if size < 0:
+            raise ValueError("Unbounded read is not supported")
+        if size == 0:
+            return b""
+        if self.reader is not None and self.position < self.prefix_end:
+            reader = self.reader
+            data = reader.read(min(size, self.prefix_end - self.position))
+            if not data:
+                raise ValueError("Staged metadata prefix was truncated")
+            self.position += len(data)
+            if self.position == self.prefix_end:
+                reader.close()
+                self.reader = None
+            return data
+        if self.buffer_pos >= len(self.buffer):
+            chunk = self._next_network_chunk()
+            if not chunk:
+                return b""
+            self.buffer = chunk
+            self.buffer_pos = 0
+        end = min(len(self.buffer), self.buffer_pos + size)
+        data = self.buffer[self.buffer_pos:end]
+        self.buffer_pos = end
+        return data
+
+    def close(self) -> None:
+        if self.closed:
+            return
+        self.closed = True
+        handles = (self.reader, self.writer)
+        response = self.response
+        self.reader = None
+        self.writer = None
+        self.response = None
+        with ExitStack() as stack:
+            if response is not None:
+                stack.callback(response.close)
+            for handle in handles:
+                if handle is not None:
+                    stack.callback(handle.close)
+
+    def __enter__(self) -> "_StagedStream":
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        self.close()
 
 
 def _local_path(part: metadata.Partition, inputs: Path) -> Path:
@@ -310,14 +482,16 @@ def _local_path(part: metadata.Partition, inputs: Path) -> Path:
 
 
 def _segment_cap(part: metadata.Partition, root: Path,
-                 max_segment_bytes: int | None) -> int:
+                 max_segment_bytes: int | None, remaining_stage: int = 0) -> int:
     key = (part["collection"], _shard(part))
     projected = projections()[key]
     free = shutil.disk_usage(root).free
     minimum_free = RESERVE + SCRATCH_LIMIT
-    available = free - minimum_free
+    available = free - remaining_stage - minimum_free
     if available <= 0:
-        raise OSError("Insufficient free space above metadata reserve and scratch allowance")
+        raise OSError(
+            "Insufficient free space above metadata reserve, scratch and download staging allowance"
+        )
     default_cap = projected * 2 + (256 << 20)
     cap = default_cap if max_segment_bytes is None else max_segment_bytes
     if cap <= 0:
@@ -338,7 +512,6 @@ def download_shard(part: metadata.Partition, root: Path = CATALOG, inputs: Path 
         with closing(sqlite3.connect(destination.as_uri() + "?mode=ro", uri=True)) as db:
             compact.verify_segment(db, prefix)
         return 0
-    stage: Path | None = None
     if inputs is not None:
         source_path = _local_path(part, inputs)
         size = source_path.stat().st_size
@@ -346,27 +519,70 @@ def download_shard(part: metadata.Partition, root: Path = CATALOG, inputs: Path 
             raise ValueError(
                 f"Unexpected local metadata size for {part['name']}: {size} != {part['bytes']}"
             )
-    else:
-        stage = staging_path(root, part)
-        fetch_remote(part, stage, timeout=timeout, max_retries=max_retries,
-                     byte_progress=byte_progress, log=log)
-        source_path = stage
-    cap = _segment_cap(part, root, max_segment_bytes)
-    if log is not None:
-        log(f"Building {part['name']}")
-    with source_path.open("rb") as source:
-        count = compact.import_stream(
-            source, prefix, destination, max_db_bytes=cap,
-            min_free_bytes=RESERVE + SCRATCH_LIMIT, scratch_limit=SCRATCH_LIMIT,
-            progress=row_progress,
-        )
-    if stage is not None:
+        cap = _segment_cap(part, root, max_segment_bytes)
+        if log is not None:
+            log(f"Building {part['name']}")
+        with source_path.open("rb") as source:
+            return compact.import_stream(
+                source, prefix, destination, max_db_bytes=cap,
+                min_free_bytes=RESERVE + SCRATCH_LIMIT, scratch_limit=SCRATCH_LIMIT,
+                progress=row_progress,
+            )
+    stage = staging_path(root, part)
+    stage.parent.mkdir(parents=True, exist_ok=True)
+    existing = stage.stat().st_size if stage.exists() else 0
+    if existing > part["bytes"]:
+        stage.unlink()
+        existing = 0
+    if existing == part["bytes"]:
+        if _file_sha256(stage) != part["sha256"]:
+            stage.unlink()
+            raise ValueError(f"Downloaded metadata SHA-256 does not match for {part['name']}")
+        cap = _segment_cap(part, root, max_segment_bytes)
+        if log is not None:
+            log(f"Building {part['name']}")
+        with stage.open("rb") as source:
+            count = compact.import_stream(
+                source, prefix, destination, max_db_bytes=cap,
+                min_free_bytes=RESERVE + SCRATCH_LIMIT, scratch_limit=SCRATCH_LIMIT,
+                progress=row_progress,
+            )
         stage.unlink(missing_ok=True)
+        return count
+    if log is not None:
+        if existing:
+            log(
+                f"Resuming {part['name']} at {existing / 2**30:.1f}/"
+                f"{part['bytes'] / 2**30:.1f} GiB"
+            )
+        log(f"Building {part['name']}")
+    cap = _segment_cap(part, root, max_segment_bytes, part["bytes"] - existing)
+    restarts = 0
+    while True:
+        try:
+            with _StagedStream(part, stage, timeout=timeout, max_retries=max_retries,
+                               byte_progress=byte_progress, log=log) as stream:
+                count = compact.import_stream(
+                    stream, prefix, destination, max_db_bytes=cap,
+                    min_free_bytes=RESERVE + SCRATCH_LIMIT, scratch_limit=SCRATCH_LIMIT,
+                    progress=row_progress,
+                )
+            break
+        except _RangeUnsupported as exc:
+            restarts += 1
+            if max_retries is not None and restarts > max_retries:
+                raise OSError(f"Server refused range resume for {part['name']}") from exc
+            delay = min(RETRY_MAX_DELAY, RETRY_BASE_DELAY * 2 ** min(restarts - 1, 4))
+            if log is not None:
+                log(f"Restarting {part['name']} from zero in {delay}s after range refusal")
+            time.sleep(delay)
+            stage.unlink(missing_ok=True)
+            cap = _segment_cap(part, root, max_segment_bytes, part["bytes"])
+    stage.unlink(missing_ok=True)
     return count
 
-
 def _default_log(message: str) -> None:
-    print(message, file=sys.stderr, flush=True)
+    print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {message}", file=sys.stderr, flush=True)
 
 
 def _clear_staging(root: Path) -> None:
