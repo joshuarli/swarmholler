@@ -1,8 +1,8 @@
 # Campaign: Swarmholler Density
 
-Status: proposed / ready to execute. No performance target below is a measured result unless explicitly labelled baseline. Scope: a compact, offline bibliographic catalog and search engine for lawfully usable metadata, with open/public-domain and synthetic benchmark fixtures. This is not a full-text archive, content acquisition campaign, or retrieval/transport rewrite.
+Status: active. See the Execution checkpoint for current coverage, measured footprint and authority. Scope: a compact, offline bibliographic catalog and search engine for lawfully usable metadata, with open/public-domain and synthetic benchmark fixtures. This is not a full-text archive, content acquisition campaign, or retrieval/transport rewrite.
 
-Companion: [Metadata Completeness and Succinct Catalog](CAMPAIGN-METADATA.md) extends the corpus to all three bibliographic families and refines the shared P2/P3 storage targets. Follow its source/field coverage contract and use one coordinated compact-format program; the existing measured checkpoint remains authoritative.
+Companion: [Metadata Completeness and Succinct Catalog](CAMPAIGN-METADATA.md) extends the corpus to all three bibliographic families and refines shared P2/P3 storage work and qualification criteria. Follow its source/field coverage contract and use one coordinated compact-format program; the existing measured checkpoint remains authoritative.
 
 ## Mission
 
@@ -25,16 +25,28 @@ Make the largest practical local catalog fit on a laptop with very limited free 
   admission, staged downloads with range resume, retries, build recovery,
   completed-segment resume, `--workers` bounded concurrency, disk-floor
   backpressure and offline search. All 12 `aarecords` shards (63,632,048
-  rows, 17.29 GiB allocated) are installed and verified against the pinned
-  manifest and search parity; the legacy books worktree was retired. The 24
-  journals and metadata-only shards remain.
+  rows, 17.29 GiB allocated), all 12 `aarecords_journals` shards (95,689,475
+  rows, 25.82 GiB allocated), and 3 `aarecords_metadata` shards (342,116,831
+  rows) are installed as compact v3 segments; nine metadata-only shards
+  remain. `aarecords` coverage matches the pinned manifest and legacy receipt,
+  and sampled search parity passed before the legacy books worktree was
+  retired.
+- [Structural density measurement](benchmarks/metadata-density.md) measured
+  compact v3 metadata at ~137 B/row on full shards with postings within ~4%
+  of their empirical floor and rows nearly unique. Fixed 30-60 B/row targets
+  and sub-50 GiB full-corpus ambitions are retired as engineering gates; a
+  realistic complete catalog is near ~225 GiB. Compact v3 remains the
+  production layout while coverage, full-scale search latency, durability and
+  disk accounting are qualified. Columnar display compression is the sole
+  substantial remaining storage candidate, subject to representative
+  end-to-end evidence without latency or fidelity regression.
 - The [installed metadata slice](benchmarks/metadata-slice.json) exercises
   publication, replay, offline search and disk admission on three 10k prefixes.
   The remaining crawl exceeds available space.
 
 - The [metadata qualification](benchmarks/metadata.md) adds paired raw and
   Parquet measurements for the three collections. The [sample](benchmarks/metadata-sample.json)
-  fails the size gate. [Installed coverage](benchmarks/metadata-installed.json)
+  exceeds the retired 100/60 B/row research hypotheses. [Installed coverage](benchmarks/metadata-installed.json)
   records the 12 historical legacy books shards; that worktree was retired
   after the 12 compact v3 `aarecords` segments verified coverage and search
   parity.
@@ -56,10 +68,13 @@ Make the largest practical local catalog fit on a laptop with very limited free 
 - Direct 32-row construction eliminated the full intermediate metadata DB in a
   research-only 250k synthetic experiment: 100.28 MB to 40.04 MB sampled peak,
   identical ordered results, and rollback on an exhausted 8 MiB scratch mount.
-  The compact format remains unpromoted (160.9 B/row versus the 100 B goal).
+  The compact format remained unpromoted in that experiment (160.9 B/row);
+  fixed 100 B/row and related storage goals are now retired as engineering
+  gates.
 - Optional direct DOI stem factoring saved a further 1,114,112 bytes (2.78%)
   on the same 250k synthetic fixture without changing ordered hit results;
-  the format remains research-only and well above the 100 B/row target.
+  the format remains research-only for that fixture, and the 100 B/row target
+  is retired as an engineering gate.
 - Fleet-pinned Buildlib development inputs restore on native Linux x86-64
   musl; the offline gate is green. Whole-repository strict lint/types and
   platform/fleet onboarding remain open; see [development](docs/development.md).
@@ -84,8 +99,6 @@ All sizes below use GiB (2^30 bytes); bytes/row use actual allocated artifact by
 |---|---:|---:|
 | Starter installed (same records and field contract) | <= 1.25 GiB | <= 0.85 GiB |
 | Starter build peak extra disk beyond initial state | <= 5 GiB | <= 2.5 GiB with streamable input |
-| Large-catalog core bytes per accepted source row, all required indexes | <= 100 B | <= 60 B |
-| Large-catalog core installed budget | <= 30 GiB | <= 15 GiB, conditional on measured cardinality |
 | Temporary storage beyond installed/actively building output | <= 4 GiB for streamable inputs | <= 1 GiB |
 | Peak RSS, ingest | <= 1 GiB | <= 512 MiB |
 | Peak RSS, single search process | <= 512 MiB | <= 256 MiB |
@@ -93,7 +106,21 @@ All sizes below use GiB (2^30 bytes); bytes/row use actual allocated artifact by
 | Cold interactive query p95, top 20 | <= 500 ms | <= 200 ms |
 | End-to-end build throughput, same host/fixture | >= 1.5x baseline | >= 3x baseline |
 
-These are engineering objectives, not promises. At 300 million accepted rows, 100 B/row is ~28 GiB and 60 B/row is ~17 GiB before optional metadata; the 15 GiB goal would need <= 54 B/row or fewer distinct rows. Report size separately for books and papers and all retained optional fields. If a source cannot be streamed, its largest required complete input is a hard additional bound; refuse an impossible budget up front rather than imply success. Never silently drop records or change search semantics to win a benchmark. A separately labelled lean profile may omit optional fields; preserve the baseline profile and quantify every omission.
+These operational objectives are not promises. The earlier large-catalog
+storage gates (100/60/40/30 B per accepted source row and <=30/15 GiB
+installed budgets) are retired as engineering objectives: actual structural
+density is ~137 B/row for metadata-only compact v3 and a complete catalog is
+realistically near ~225 GiB, with no measured lossless sub-50 GiB path.
+Report measured size separately for books, journals and papers and all
+retained optional fields; prioritize complete lossless coverage plus
+full-scale search latency, durability and disk accounting. Columnar display
+compression is the sole substantial remaining storage candidate and requires
+representative end-to-end evidence without latency or fidelity regression.
+If a source cannot be streamed, its largest required complete input is a hard
+additional bound; refuse an impossible declared budget up front rather than
+imply success. Never silently drop records or change search semantics to win
+a benchmark. A separately labelled lean profile may omit optional fields;
+preserve the baseline profile and quantify every omission.
 
 ## P0 — Establish a trustworthy measurement loop
 

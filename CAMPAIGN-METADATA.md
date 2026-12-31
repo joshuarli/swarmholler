@@ -1,14 +1,16 @@
 # Campaign: Metadata Completeness and Succinct Catalog
 
-Status: 12 of 36 full raw shards installed and verified on December 30, 2026.
-All 12 `aarecords` shards (63,632,048 rows, 17.29 GiB allocated) are installed
-as compact v3 segments; each per-shard checksum and row count matches the
-pinned manifest and legacy receipt, and offline search matched the legacy
-title/author/year result sets on sampled full-result queries plus exact
-identifier lookup. The legacy density worktree was retired after that
-verification. Journals and metadata-only shards remain, with four concurrent
-disk-admitted workers active. The owner cleared local processing, transfer
-and compute. [Density](CAMPAIGN.md) shares the storage work.
+Status: 27 of 36 full raw shards installed as of December 31, 2026: all 12
+`aarecords` shards (63,632,048 rows, 17.29 GiB allocated), all 12
+`aarecords_journals` shards (95,689,475 rows, 25.82 GiB allocated), and 3
+`aarecords_metadata` shards (`__0`-`__2`, 342,116,831 rows). `aarecords`
+coverage matches the pinned manifest and legacy receipt and passed sampled
+search parity before the legacy worktree was retired. The remaining nine
+metadata-only shards are being ingested by disk-admitted workers; `__3` and
+`__4` are in progress from preserved staged files. The owner cleared local
+processing, transfer and compute. [Density](CAMPAIGN.md) shares the storage
+work; structural density findings retired fixed byte-per-row targets as
+engineering gates (see M3).
 Scope remains bibliographic metadata only, excluding payload acquisition,
 access-control bypass and retrieval or transport changes.
 
@@ -41,11 +43,20 @@ access-control bypass and retrieval or transport changes.
   disk-floor guard and resumable interruption. The first full shard, `aarecords__0`
   (5,303,492 rows), published a 1.50 GiB logical / 1.52 GiB allocated
   segment versus a 1.71 GiB forecast under the 8 GiB scratch cap. All 12
-  `aarecords` shards (63,632,048 rows, 17.29 GiB allocated) are installed,
-  matched to the pinned manifest and legacy receipt, and search-parity
-  checked; the legacy worktree was then retired. Twenty-four journals and
-  metadata-only shards, latency and full-shard qualification remain before
+  `aarecords` shards (63,632,048 rows, 17.29 GiB allocated) and all 12
+  `aarecords_journals` shards (95,689,475 rows, 25.82 GiB allocated) are
+  installed; three metadata-only shards (342,116,831 rows) are installed.
+  Nine metadata-only shards remain. Full-scale search latency, durability,
+  disk accounting and remaining coverage checks are still required before
   promotion.
+- [Structural density measurement](benchmarks/metadata-density.md) on pinned
+  samples and two full metadata-only shards measured compact v3 at ~136.5
+  B/row sample / ~137.0 B/row full shards, with postings already within ~4%
+  of their empirical floor and row/search tuples nearly unique. Fixed
+  30-60 B/row targets and the sub-50 GiB full-corpus ambition have no measured
+  lossless path and are retired as engineering gates. Columnar display
+  compression is the sole substantial remaining storage-optimization
+  candidate, subject to representative end-to-end qualification.
 - [Vertical slice](benchmarks/metadata-slice.json) and [usage](GUIDE.md#offline-metadata-slice)
   cover three independently sealed prefixes in the primary checkout. Replaying
   install verified every exact posting and preserved all three files. Fresh
@@ -103,30 +114,54 @@ Parquet is ~309 GB compressed versus ~918 GB for raw; the 24 file/journal shards
 
 Continue the merged direct 32-row compressed-block candidate, not a fresh rewrite. PR #1 checkpoint reports 160.9 B/row at 250k synthetic rows before optional DOI stem factoring (another 2.78% reduction), 33–36% smaller shadow-search files and identical ordered hits; these are promising but not representative of the billion-row corpus. See [benchmarks](benchmarks/README.md). Do not promote without measured comparison.
 
+Density measurement retired posting-index rewrites and speculative
+cross-shard tuple/string deduplication as priorities: postings are already
+within ~4% of their empirical floor, distinct tuples are nearly unique, and
+shared-value dictionaries saved little beyond column compression. Compact v3
+remains the production ingestion layout. The only substantial remaining
+storage candidate is columnar display compression, and only if representative
+end-to-end measurements show meaningful savings without compromising
+random-access latency or metadata fidelity. Do not migrate existing segments
+without compelling measured evidence and a disk-bounded migration path.
+
 Prescriptive candidate (format decisions remain benchmark-gated):
 
 - [ ] Immutable, versioned little-endian segments, initially sweep 1–4M rows; typed section directory with lengths, digests, codec IDs, profile/schema and source receipts. Read-only mmap for indexes where useful; bounded decompression cache. No whole-segment decode for a top-20 result. Use deterministic layouts; reject unsupported versions, invalid bounds, corrupt blocks, integer overflow, truncated files, invalid UTF-8 and excessive decoded size. Independent section checks and manifest digest.
 - [ ] Separate display, identifiers, provenance and search postings. Measure current 32-row lazy display blocks versus 16/64/128 rows and byte-sized blocks. Compare zstd levels/dictionaries, front-coded string tables with restart points, dictionary-coded repeated strings/author tuples, bit-packed low-cardinality columns, sparse null maps and delta-varint offsets. Reuse exact strings/tuples only after byte equality. Preserve lossless decoding for each profile. Prefer adaptive encodings based on actual cardinality; no compression that discards meaningful variants.
 - [ ] Use exact namespaced ID lookups: compare sorted front-coded/FST dictionary, prefix/stem factoring, packed numeric suffixes where reversible, and candidate fingerprint with full-key verification. Measure existing DOI stem factoring and aa_dois.py block patterns first. Never use a truncated hash as definitive identity. Preserve all aliases and one-to-many claims.
-- [ ] Prototype succinct title/author inverted index only after component accounting: front-coded/FST term dictionary, delta-varint or Elias-Fano postings, block-packed integers, adaptive dense bitmap representation. Preserve phrase/prefix/column semantics, Unicode behavior, pagination and exact matching. Compare search postings against current external-content FTS5. Keep display normalization separate from query normalization. No lossy search shortcut in core profile.
-- [ ] Exploit cross-shard exact repetition through bounded shared dictionaries or compaction only if net savings beat build amplification and random-read costs. Consider sorted row IDs and deterministic per-source coordinate ranges to avoid repeating provenance. Do not merge distinct editions or conflicting claims. Segment compaction must be optional, budgeted and recoverable; small updates must not rewrite the corpus.
+- [x] Do not rewrite the posting index: measured compact v3 text/exact postings are ~35.25 B/row combinatorial floor versus ~36.81 B/row actual (~4% gap). Revisit only if a representative end-to-end benchmark shows compelling savings while preserving phrase/prefix/column semantics, Unicode behavior, pagination and exact matching.
+- [x] Do not pursue speculative cross-shard tuple/string deduplication or migrate existing segments: sampled rows/search tuples are nearly unique and shared-value dictionaries yielded limited benefit. Any compaction remains optional, budgeted and recoverable, with exact verification and provenance preservation.
 - [ ] Compare total installed bytes and peak working bytes against optimized SQLite and projected Parquet + equivalent search index. Include every mandatory index, dictionary, offset table, receipt and filesystem overhead; report actual allocated and logical bytes. A minimal Rust reader/builder is acceptable only under the existing P3 promotion criteria (>=30% total reduction against optimized SQLite at comparable search quality/latency or compelling measured equal-size throughput advantage). Keep reference Python/SQLite and differential tests until parity. No separate second compact-format implementation.
 
 ## M3 — Budget ladder and qualification
 
-All values below are hypotheses, not measured promises. Denominator is accepted source rows with exact aliases accounted for; also report physical unique rows and bytes by component/profile. At reported snapshot cardinality:
+The 100/60/40/30 B/row table below is retained only as historical research
+reference, not active engineering gates. Denominator is accepted source rows
+with exact aliases accounted for; also report physical unique rows and bytes
+by component/profile. At reported snapshot cardinality:
 
-| Core all-in bytes/source row | 159.3M general + journal | 1.528B full snapshot |
+| Core all-in bytes/source row (retired hypothesis) | 159.3M general + journal | 1.528B full snapshot |
 |---:|---:|---:|
 | 100 | 14.8 GiB | 142.3 GiB |
 | 60 | 8.9 GiB | 85.4 GiB |
 | 40 | 5.9 GiB | 56.9 GiB |
 | 30 | 4.5 GiB | 42.7 GiB |
 
-- [ ] Retain density campaign's 100 B first and 60 B ambitious gates; add 40 B stretch and 30 B research targets. A 50 GiB full-corpus core requires <=35.1 B/source row; treat as stretch, not guaranteed. A 30 GiB total requires <=21.1 B/row and is not the default requirement for complete coverage. Quantify separate extended/raw profile cost. Do not silently remove fields/records to reach a size.
+- [x] Accept measured structural density and retire fixed 30-60 B/row targets
+  (and the 40 B stretch / 30 B research variants) as unsupported research
+  hypotheses rather than engineering gates. Sub-50 GiB full-corpus has no
+  demonstrated lossless path; measured compact v3 projects a realistic
+  complete catalog near 225 GiB including general files and journals.
+  Prioritize completing and qualifying the entire corpus: coverage accounting,
+  full-scale search latency, durability, disk consumption and exact metadata
+  fidelity. Keep columnar display compression as the sole substantial
+  remaining storage candidate; pursue it only if representative end-to-end
+  measurements demonstrate meaningful savings without compromising
+  random-access latency or fidelity. Quantify separate extended/raw profile
+  cost and do not silently remove fields/records to reach a size.
 - [ ] Target warm p95 top-20 <=100 ms (stretch <=30 ms), genuine cold p95 <=500 ms (stretch <=200 ms), bounded ingest RSS <=1 GiB (stretch 512 MiB), search <=512 MiB (stretch 256 MiB), scratch beyond actively building output <=4 GiB (stretch <=1 GiB where source permits). Reuse P0 golden queries and benchmark protocol. Report p50/p95/p99, row rates and peak allocated disk; include shard fanout, cold starts and real macOS arm64/APFS and Linux musl qualification. Separate fixture measurements, extrapolation and actual full build.
 - [ ] Differential exact identifier, title/author, original field round-trip, all aliases, Unicode, edition/variant, null, broad query, stable pagination and deterministic ordering tests. Match baseline ordered results where semantics unchanged; for explicit ranking changes require existing recall/nDCG gates. Fault-inject corruption, truncation, ENOSPC, kill/resume and concurrent readers. Fuzz format decoder; deterministic byte-for-byte rebuild tests.
-- [ ] Publish Pareto report and select encoding by evidence. Do not promote a denser but materially worse search path or exceed storage budget silently. If 40/30 B proves unrealistic, retain smallest validated profile and document lower-bound components.
+- [ ] Publish Pareto report and select encoding by evidence. Do not promote a denser but materially worse search path or exceed a declared disk budget silently. Fixed byte/row research hypotheses are not gates: retain the smallest validated lossless profile and document measured footprint, latency and lower-bound components.
 
 ## M4 — Installation, federation, updates and closure
 

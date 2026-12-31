@@ -203,7 +203,7 @@ storage and search unchanged.
 | 32 rows jsonl | 40,185,856 B (-33.1%) | 1.75 / 1.89; 1.88 / 2.03 | 1.49 / 1.88; 1.44 / 1.79 |
 
 **Steering:** keep the 32-row lazy prototype for a richer-input gate.
-At 161.5 B/accepted row it is well above the 100 B goal, but the measured
+At 161.5 B/accepted row it is well above the retired 100 B goal, but the measured
 33.1% storage reduction is real for this fixture, with broad/top-20
 warm p95 about 8% slower and mixed p95 about 25% slower in both runs. The narrower 64-row
 lazy files make the common top-k case slower, while the eager 64-row
@@ -238,8 +238,8 @@ fingerprint. The fixture has 250,000 input and 248,815 accepted rows.
 | Direct compact | 40,038,400 B | 40,038,400 B | 13.81 / 16.27 s |
 
 The direct form avoided **60,239,872 B (60.1%)** of sampled peak
-allocation and installed at 160.9 B/accepted row, still above the 100 B
-research goal. Across these two warm runs, direct top-20 p95 was
+allocation and installed at 160.9 B/accepted row, still above the retired
+100 B research goal. Across these two warm runs, direct top-20 p95 was
 1.69 / 1.96 ms vs SQLite 1.70 / 2.04 ms (no defensible speedup claim);
 mixed p95 was 1.65 / 1.87 ms vs 1.48 / 1.82 ms. Elapsed time includes the
 same synthetic producer in both arms. Sampling every 10 ms captures
@@ -310,7 +310,7 @@ protection, and concatenated gzip admission were checked in both runs.
 | Factored stem | 38,924,288 B | 4,276,224 B | 22.00 s | 2.88 / 4.40 ms | 3.61 ms |
 
 Prefix factoring saved **1,114,112 B (2.78%)** of installed files;
-the candidate is still **156.4 B/accepted row** against the 100 B
+the candidate is still **156.4 B/accepted row** against the retired 100 B
 target. The display files were unchanged. Timings are individual warm
 observations on a shared host, with flat staged-first and prefix
 direct-first build order, not promotion-grade latency evidence. This

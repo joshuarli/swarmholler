@@ -14,8 +14,9 @@ of the FTS term, row and column sets and exercise federated pagination.
 
 Keep the installed native catalog. Reject the 55-column projection as a sole
 core input. Reject promotion of the current display and postings combination.
-The storage gate fails even before allowing for receipts and old generations.
-These decisions apply to the tested inputs and layouts.
+The measured component sum exceeds the retired 100/60 B/row research
+hypotheses even before allowing for receipts and old generations. These
+decisions apply to the tested inputs and layouts.
 
 [Installed receipt](metadata-installed.json) covers 12 SQLite files in the
 density worktree. The 63,632,048 items occupy 17,040,023,552 logical bytes

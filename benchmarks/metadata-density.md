@@ -6,6 +6,15 @@ measurement-only lane: no production ingestion or format code changed, no
 network access, and no full-shard rewrite. Primary-checkout inputs were read
 only.
 
+**Campaign decision:** these measurements retired fixed 30-60 B/row targets
+(and the sub-50 GiB full-corpus ambition) as engineering gates. Compact v3
+remains the production layout. Columnar display compression is the sole
+substantial remaining storage-optimization candidate, pursued only if
+representative end-to-end measurements show meaningful savings without
+compromising random-access latency or metadata fidelity; posting-index
+rewrites, speculative cross-shard deduplication and existing-segment
+migration are not priorities without compelling measured evidence.
+
 ## Inputs and reproduction
 
 - Balanced sample: 12 shards x first 10,000 rows = 120,000 rows. Shard 0 uses
@@ -213,7 +222,7 @@ per-column SQLite overhead. Posting floors are the combinatorial estimate with
 sampled key compression ratios and mask entropy; actual long-shard key counts
 need full qualification.
 
-## Target verdict
+## Historical target verdicts (not engineering gates)
 
 - **<100 B/row: borderline, not qualified.** Best measured zstd prototype is
   103.11 B/row (optimistic long-stream); deep block-scale zstd is 123.26
@@ -256,9 +265,10 @@ If a future format qualifies, migrate disk-bounded, one shard at a time:
    if density stays ~137 B/row, less if the new format is genuinely smaller),
    plus reserve and scratch caps. Pause/abort on the live disk floor.
 4. Retire the old segment only after atomic switch and successful re-read;
-   convert shard 0/1 first, measure real density and query cost, and do not
-   schedule the remaining 34 shards until the measured full-shard result
-   clears the selected target with margin.
+   convert shard 0/1 first, measure real density, query latency and fidelity,
+   and do not schedule the remaining 34 shards until the measured full-shard
+   result demonstrates meaningful end-to-end savings with acceptable
+   random-access performance.
 
 ## Verification
 
