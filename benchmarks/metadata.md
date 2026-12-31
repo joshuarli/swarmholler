@@ -203,11 +203,13 @@ resume dropped transfers with HTTP range requests without restarting the
 build, retry transient failures with backoff and leave a staged prefix or
 completed stage in place if the build fails; the stage is removed after
 atomic publication and checksum-verified before use. `--workers N` runs
-independent shards in child processes. Admission reserves projected outputs,
-a 20 GiB reserve, per-worker scratch and the remaining staged bytes of active
-workers plus the candidate shard; small shards can run several concurrently,
-while large shards that cannot fit together run sequentially. A live disk floor
-pauses and requeues the newest worker if free space drops below it. The 10k
+independent shards in child processes. Admission reserves projected outputs
+scaled from installed-segment measurements plus a 2% buffer, a 20 GiB reserve,
+per-worker scratch and the remaining staged bytes of active workers plus the
+candidate shard; small shards can run several concurrently, while large shards
+that cannot fit together run sequentially. A live disk floor pauses and
+requeues the newest worker with its staged prefix preserved if free space
+drops below it. The 10k
 reference builds
 peaked at 0.48–1.25
 MiB of compressed posting-run scratch per sample; the metadata-only sample

@@ -20,6 +20,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from stat import S_ISREG
 from typing import IO, Protocol, cast
 
 from catalog_types import json_object, object_fields, text_field
@@ -46,6 +47,7 @@ RETRY_BASE_DELAY = 5
 RETRY_MAX_DELAY = 60
 POLL_INTERVAL = 0.5
 SAFETY_MARGIN = 2 << 30
+PROJECTION_BUFFER = 0.02
 
 
 def _worker_count(value: str) -> int:
@@ -119,6 +121,24 @@ def projections(path: Path = PROJECTION) -> dict[tuple[str, int], int]:
     if set(result) != set(expected):
         raise ValueError("Projection receipt does not cover every metadata shard")
     return result
+
+
+def _projection_scale(root: Path, projected: dict[tuple[str, int], int]) -> float:
+    actual = 0
+    forecast = 0
+    for part in ordered_partitions():
+        path = segment_path(root, part)
+        try:
+            info = path.stat()
+        except FileNotFoundError:
+            continue
+        if not S_ISREG(info.st_mode):
+            continue
+        actual += max(info.st_size, info.st_blocks * 512)
+        forecast += projected[(part["collection"], _shard(part))]
+    if forecast == 0:
+        return 1.0
+    return min(1.0, actual / forecast + PROJECTION_BUFFER)
 
 
 def status(root: Path = CATALOG) -> dict[str, object]:
@@ -860,8 +880,10 @@ def _download_parallel_locked(root: Path, inputs: Path | None, limit: int | None
             break
     if not pending:
         return []
+    scale = _projection_scale(root, projected)
+    scaled = {key: int(value * scale) for key, value in projected.items()}
     remaining_projection = sum(
-        projected[(part["collection"], _shard(part))]
+        scaled[(part["collection"], _shard(part))]
         for part in partitions
         if not segment_path(root, part).exists()
     )
@@ -886,7 +908,7 @@ def _download_parallel_locked(root: Path, inputs: Path | None, limit: int | None
                     raise _worker_exception(name, kind, detail, message, code)
                 if count:
                     completed.add(name)
-                    remaining_projection -= projected[(entry.part["collection"], _shard(entry.part))]
+                    remaining_projection -= scaled[(entry.part["collection"], _shard(entry.part))]
                     if log is not None:
                         log(f"Published {name} ({count:,} rows)")
                 changed = True

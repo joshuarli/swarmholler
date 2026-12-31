@@ -371,6 +371,23 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(fields["detail"], "HTTPException")
         self.assertEqual(fields["message"], "boom")
 
+    def test_projection_scale_calibrates_from_installed_segments(self):
+        part, _payload = self.fixture("aarecords", 0, 1)
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "catalog"
+        root.mkdir()
+        path = sync.segment_path(root, part)
+        path.write_bytes(b"x" * (1 << 20))
+        stat = path.stat()
+        actual = max(stat.st_size, stat.st_blocks * 512)
+        with patch.object(sync, "ordered_partitions", return_value=[part]):
+            scale = sync._projection_scale(root, {("aarecords", 0): 2 << 20})
+            capped = sync._projection_scale(root, {("aarecords", 0): actual})
+            empty = sync._projection_scale(root.parent / "missing", {})
+        self.assertLess(scale, 1.0)
+        self.assertAlmostEqual(scale, actual / (2 << 20) + 0.02)
+        self.assertEqual(capped, 1.0)
+        self.assertEqual(empty, 1.0)
+
     def test_cleanup_failure_is_reported_without_raising(self):
         part, _payload = self.fixture("aarecords", 0, 1)
         root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "catalog"
