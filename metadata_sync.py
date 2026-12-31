@@ -680,7 +680,14 @@ def _built_output_bytes(root: Path, active: dict[str, "_ActiveWorker"],
     total = 0
     for entry in active.values():
         key = (entry.part["collection"], _shard(entry.part))
-        total += min(_part_build_bytes(root, entry.part), scaled[key])
+        destination = segment_path(root, entry.part)
+        try:
+            info = destination.stat()
+        except FileNotFoundError:
+            total += min(_part_build_bytes(root, entry.part), scaled[key])
+            continue
+        if S_ISREG(info.st_mode):
+            total += scaled[key]
     return total
 
 

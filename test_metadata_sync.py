@@ -400,6 +400,19 @@ class SyncTest(unittest.TestCase):
         info = (folder / "build.db").stat()
         expected = max(info.st_size, info.st_blocks * 512)
         self.assertEqual(sync._part_build_bytes(root, part), expected)
+        scaled = {("aarecords_metadata", 0): 1 << 20}
+        process = subprocess.Popen([sys.executable, "-c", "pass"], text=True)
+        try:
+            active = {part["name"]: sync._ActiveWorker(part, process)}
+            self.assertEqual(
+                sync._built_output_bytes(root, active, scaled),
+                min(expected, 1 << 20),
+            )
+            (folder / "build.db").unlink()
+            sync.segment_path(root, part).write_bytes(b"x")
+            self.assertEqual(sync._built_output_bytes(root, active, scaled), 1 << 20)
+        finally:
+            process.wait()
 
     def test_cleanup_failure_is_reported_without_raising(self):
         part, _payload = self.fixture("aarecords", 0, 1)
