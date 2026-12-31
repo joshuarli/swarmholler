@@ -113,11 +113,11 @@ bounds retries). Servers that ignore a range request restart that shard
 cleanly from byte zero. It stops before a shard if free space no longer
 covers the projection, reserve, scratch, and staging allowance. `--workers N`
 runs independent shards concurrently when the disk budget allows it: each
-active worker reserves its own scratch and remaining staged bytes, in-progress
-build output is credited against projected outputs rather than double-counted,
-and the projection is scaled from the measured size of installed segments plus
-a 2% buffer; small shards may fill several slots, while large shards that
-cannot fit together run sequentially. If free space approaches the reserve floor,
+active worker reserves its own remaining scratch growth and staged bytes,
+scratch and in-progress build output already on disk are credited rather than
+double-counted, and the projection is scaled from the measured size of
+installed segments plus a 2% buffer; small shards may fill several slots, while
+large shards that cannot fit together run sequentially. If free space approaches the reserve floor,
 the newest worker is paused and requeued with its staged prefix preserved. `--family` and `--shard` select a subset. If shards are already on disk, pass `--inputs PATH` with
 `COLLECTION/COLLECTION__SHARD.json.gz` or flat files; local inputs are
 verified and never deleted. `--max-segment-bytes` overrides the per-shard

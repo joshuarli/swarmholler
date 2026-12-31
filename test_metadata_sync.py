@@ -388,7 +388,7 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(capped, 1.0)
         self.assertEqual(empty, 1.0)
 
-    def test_build_output_bytes_counts_only_build_database(self):
+    def test_build_output_and_scratch_accounting_credit_disk_usage(self):
         part, _payload = self.fixture("aarecords_metadata", 0, 1)
         root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "catalog"
         folder = root / f".{sync.segment_path(root, part).name}.build-test"
@@ -396,10 +396,14 @@ class SyncTest(unittest.TestCase):
         (folder / "build.db").write_bytes(b"x" * (1 << 20))
         scratch = folder / ".compact-runs-test"
         scratch.mkdir()
-        (scratch / "run.bin").write_bytes(b"x" * (2 << 20))
+        run = scratch / "run.bin"
+        run.write_bytes(b"x" * (2 << 20))
         info = (folder / "build.db").stat()
         expected = max(info.st_size, info.st_blocks * 512)
+        run_info = run.stat()
+        expected_scratch = max(run_info.st_size, run_info.st_blocks * 512)
         self.assertEqual(sync._part_build_bytes(root, part), expected)
+        self.assertEqual(sync._part_scratch_bytes(root, part), expected_scratch)
         scaled = {("aarecords_metadata", 0): 1 << 20}
         process = subprocess.Popen([sys.executable, "-c", "pass"], text=True)
         try:
@@ -407,6 +411,21 @@ class SyncTest(unittest.TestCase):
             self.assertEqual(
                 sync._built_output_bytes(root, active, scaled),
                 min(expected, 1 << 20),
+            )
+            with (
+                patch.object(sync, "SCRATCH_LIMIT", 4 << 20),
+                patch.object(sync, "RESERVE", 1),
+                patch.object(sync, "SAFETY_MARGIN", 2),
+                patch.object(sync.shutil, "disk_usage",
+                             return_value=types.SimpleNamespace(free=100 << 20)),
+            ):
+                _free, required = sync._launch_requirement(
+                    part, active, root, remaining_projection=10 << 20, scaled=scaled,
+                )
+            self.assertEqual(
+                required,
+                (9 << 20) + 1 + (4 << 20) - expected_scratch + (4 << 20)
+                + 2 + 2 * part["bytes"],
             )
             (folder / "build.db").unlink()
             sync.segment_path(root, part).write_bytes(b"x")

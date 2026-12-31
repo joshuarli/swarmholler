@@ -675,6 +675,31 @@ def _part_build_bytes(root: Path, part: metadata.Partition) -> int:
     return total
 
 
+def _part_scratch_bytes(root: Path, part: metadata.Partition) -> int:
+    destination = segment_path(root, part)
+    total = 0
+    for folder in root.glob(f".{destination.name}.build-*"):
+        for scratch in folder.glob(".compact-runs-*"):
+            if not scratch.is_dir():
+                continue
+            for path in scratch.rglob("*"):
+                try:
+                    info = path.stat()
+                except FileNotFoundError:
+                    continue
+                if S_ISREG(info.st_mode):
+                    total += max(info.st_size, info.st_blocks * 512)
+    return total
+
+
+def _remaining_scratch_bytes(root: Path, active: dict[str, "_ActiveWorker"]) -> int:
+    total = 0
+    for entry in active.values():
+        used = min(_part_scratch_bytes(root, entry.part), SCRATCH_LIMIT)
+        total += SCRATCH_LIMIT - used
+    return total
+
+
 def _built_output_bytes(root: Path, active: dict[str, "_ActiveWorker"],
                         scaled: dict[tuple[str, int], int]) -> int:
     total = 0
@@ -878,8 +903,8 @@ def _launch_requirement(part: metadata.Partition, active: dict[str, _ActiveWorke
     )
     new_remaining = max(0, part["bytes"] - _stage_size(root, part))
     future_output = max(0, remaining_projection - _built_output_bytes(root, active, scaled))
-    required = (future_output + RESERVE + SCRATCH_LIMIT * (len(active) + 1)
-                + SAFETY_MARGIN + active_remaining + new_remaining)
+    required = (future_output + RESERVE + _remaining_scratch_bytes(root, active)
+                + SCRATCH_LIMIT + SAFETY_MARGIN + active_remaining + new_remaining)
     return free, required
 
 
@@ -980,7 +1005,7 @@ def _download_parallel_locked(root: Path, inputs: Path | None, limit: int | None
                     0, remaining_projection - _built_output_bytes(root, active, scaled)
                 )
                 floor = (future_output + RESERVE
-                         + SCRATCH_LIMIT * len(active) + SAFETY_MARGIN)
+                         + _remaining_scratch_bytes(root, active) + SAFETY_MARGIN)
                 if free - active_remaining < floor:
                     victim = next(reversed(active.values()))
                     if log is not None:
