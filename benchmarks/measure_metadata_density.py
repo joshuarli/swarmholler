@@ -3,15 +3,19 @@
 from array import array
 import argparse
 from collections import Counter, defaultdict
+from collections.abc import Generator
 from compression import zstd
-from contextlib import closing
+from contextlib import closing, contextmanager
 import hashlib
 import json
 import lzma
 import math
+import os
 from pathlib import Path
+import signal
 import sqlite3
 import sys
+import tempfile
 from typing import Any, cast
 
 import metadata_compact as compact
@@ -24,8 +28,6 @@ SHARDS = range(12)
 REPO = Path(__file__).resolve().parent.parent
 ZSTD_LEVEL = 9
 FULL_CORPUS_ROWS = sum(p["rows"] for p in snapshot()["partitions"] if p["collection"] == FAMILY)
-TEXT_FIELDS = ("title_best", "author_best", "edition_varia_best", "publisher_best",
-               "content_type_best", "year_best")
 
 
 def varint_bytes(value: int) -> bytes:
@@ -199,23 +201,36 @@ def paths_and_prefixes(args: argparse.Namespace) -> tuple[list[Path], list[core.
     return references, prefixes
 
 
+def validate_v3_sample(path: Path, prefix: core.Prefix) -> None:
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+        compact.header(db, prefix)
+        version = db.execute("PRAGMA user_version").fetchone()
+        if version != (3,):
+            raise ValueError(f"Expected compact v3 sample: {path}")
+
+
 def ensure_v3_samples(references: list[Path], prefixes: list[core.Prefix],
                       scratch: Path) -> list[Path]:
+    scratch = scratch.resolve()
     scratch.mkdir(parents=True, exist_ok=True)
     destinations: list[Path] = []
     for reference, prefix in zip(references, prefixes, strict=True):
-        destination = (scratch / f"{prefix.key}.db").resolve()
-        if not destination.is_file():
+        destination = scratch / f"{prefix.key}.db"
+        if destination.is_file():
+            try:
+                validate_v3_sample(destination, prefix)
+            except (sqlite3.DatabaseError, ValueError, zstd.ZstdError):
+                destination.unlink()
+        if not destination.exists():
             with closing(sqlite3.connect(reference.as_uri() + "?mode=ro", uri=True)) as source:
                 core.receipt(source, prefix)
-                with closing(sqlite3.connect(destination)) as db:
-                    compact.build(source, db, prefix)
-                    db.commit()
-        with closing(sqlite3.connect(destination.as_uri() + "?mode=ro", uri=True)) as db:
-            compact.header(db, prefix)
-            version = db.execute("PRAGMA user_version").fetchone()
-            if version != (3,):
-                raise ValueError(f"Expected compact v3 sample: {destination}")
+                with tempfile.TemporaryDirectory(dir=scratch) as folder:
+                    candidate = Path(folder) / "sample.db"
+                    with closing(sqlite3.connect(candidate)) as db:
+                        compact.build(source, db, prefix)
+                        db.commit()
+                    validate_v3_sample(candidate, prefix)
+                    os.replace(candidate, destination)
         destinations.append(destination)
     return destinations
 
@@ -1816,17 +1831,76 @@ def file_sha256(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+class _Terminated(BaseException):
+    def __init__(self, signum: int) -> None:
+        super().__init__(signum)
+        self.signum = signum
+
+
+@contextmanager
+def _graceful_signals() -> Generator[None]:
+    handled = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT, signal.SIGQUIT)
+    previous = {sig: signal.getsignal(sig) for sig in handled}
+
+    def handler(signum: int, _frame: object) -> None:
+        for sig in handled:
+            signal.signal(sig, signal.SIG_DFL)
+        raise _Terminated(signum)
+
+    for sig in handled:
+        signal.signal(sig, handler)
+    try:
+        yield
+    except _Terminated as exc:
+        print(
+            "interrupted: stopping after the current unit; reusable derived scratch "
+            "samples are kept; rerun the same command to resume",
+            file=sys.stderr, flush=True,
+        )
+        os.kill(os.getpid(), exc.signum)
+    finally:
+        for sig, disposition in previous.items():
+            signal.signal(sig, disposition)
+
+
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--strata-root", type=Path, default=REPO / ".work" / "tmp" / "strata")
-    parser.add_argument("--shard0-reference", type=Path,
-                        default=REPO / "metadata_core.aarecords_metadata.db")
-    parser.add_argument("--full-dir", type=Path, default=REPO / "metadata-full")
-    parser.add_argument("--scratch", type=Path, default=REPO / ".work" / "tmp" / "density-v3")
-    parser.add_argument("--output", type=Path,
-                        default=REPO / "benchmarks" / "metadata-density.json")
-    parser.add_argument("--full-blocks", type=int, default=128)
-    parser.add_argument("--deep-frames", type=int, default=16)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+        epilog="Ctrl-C stops after the current unit, keeps reusable derived scratch "
+               "samples, and dies by the signal (shell status 130 for SIGINT). "
+               "A second Ctrl-C forces immediate exit.",
+    )
+    parser.add_argument(
+        "--strata-root", type=Path, default=REPO / ".work" / "tmp" / "strata",
+        help="Directory containing pinned reference sample DBs for shards 1-11",
+    )
+    parser.add_argument(
+        "--shard0-reference", type=Path,
+        default=REPO / "metadata_core.aarecords_metadata.db",
+        help="Reference SQLite catalog for shard 0",
+    )
+    parser.add_argument(
+        "--full-dir", type=Path, default=REPO / "metadata-full",
+        help="Directory containing installed full compact v3 segments",
+    )
+    parser.add_argument(
+        "--scratch", type=Path, default=REPO / ".work" / "tmp" / "density-v3",
+        help="Scratch directory for compact v3 sample databases",
+    )
+    parser.add_argument(
+        "--output", type=Path,
+        default=REPO / "benchmarks" / "metadata-density.json",
+        help="Path for the deterministic JSON receipt",
+    )
+    parser.add_argument(
+        "--full-blocks", type=int, default=128,
+        help="Display blocks sampled per full shard",
+    )
+    parser.add_argument(
+        "--deep-frames", type=int, default=16,
+        help="Chunk frames sampled per kind per full shard",
+    )
     return parser.parse_args()
 
 
@@ -1880,10 +1954,16 @@ def main() -> int:
         "full_shards": full,
         "projections": projections,
     }
-    args.output.write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=args.output.parent,
+                                       prefix=f".{args.output.name}.build-") as folder:
+        candidate = Path(folder) / args.output.name
+        candidate.write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
+        os.replace(candidate, args.output)
     print(f"wrote {args.output}", file=sys.stderr, flush=True)
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    with _graceful_signals():
+        raise SystemExit(main())

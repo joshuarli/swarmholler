@@ -24,9 +24,8 @@ only.
 - Exact run (worktree, pinned Python 3.15.1 / SQLite 3.53.1 / zstd 1.5.7):
 
 ```sh
-cd /Users/josh/repos/swarmholler/.work/wt/density-metadata
-TMPDIR=$PWD/.work/tmp PYTHONPATH=. \
-  /Users/josh/repos/swarmholler/.venv/bin/python \
+cd <checkout>
+TMPDIR=$PWD/.work/tmp PYTHONPATH=. .venv/bin/python \
   benchmarks/measure_metadata_density.py \
   --strata-root /Users/josh/repos/swarmholler/.work/tmp/strata \
   --shard0-reference /Users/josh/repos/swarmholler/metadata_core.aarecords_metadata.db \
@@ -271,6 +270,8 @@ PYTHONPATH=. /Users/josh/repos/swarmholler/.venv/bin/python -m unittest test_met
 /Users/josh/repos/swarmholler/.venv/bin/ty check benchmarks/measure_metadata_density.py test_metadata_density.py
 ```
 
-The benchmark run above exited 0 and wrote the receipt deterministically
-(second run compared by SHA-256 in the lane transcript). No production files,
-installed shards, downloads, or campaign status documents were modified.
+The benchmark run above exited 0. Logical sample component bytes are
+deterministic; allocated bytes on the small freshly built scratch files can
+vary with APFS block allocation as noted above, so the committed receipt
+records one run. No production files, installed shards, downloads, or campaign
+status documents were modified.
