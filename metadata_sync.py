@@ -661,6 +661,29 @@ def _stage_size(root: Path, part: metadata.Partition) -> int:
     return min(stage.stat().st_size, part["bytes"])
 
 
+def _part_build_bytes(root: Path, part: metadata.Partition) -> int:
+    destination = segment_path(root, part)
+    total = 0
+    for folder in root.glob(f".{destination.name}.build-*"):
+        build_db = folder / "build.db"
+        try:
+            info = build_db.stat()
+        except FileNotFoundError:
+            continue
+        if S_ISREG(info.st_mode):
+            total += max(info.st_size, info.st_blocks * 512)
+    return total
+
+
+def _built_output_bytes(root: Path, active: dict[str, "_ActiveWorker"],
+                        scaled: dict[tuple[str, int], int]) -> int:
+    total = 0
+    for entry in active.values():
+        key = (entry.part["collection"], _shard(entry.part))
+        total += min(_part_build_bytes(root, entry.part), scaled[key])
+    return total
+
+
 def _clear_part_builds(root: Path, part: metadata.Partition,
                        log: Callable[[str], None] | None = None) -> None:
     report = log if log is not None else _default_log
@@ -839,21 +862,26 @@ def _worker_exception(name: str, kind: _WorkerErrorKind | None, detail: str,
 
 
 def _launch_requirement(part: metadata.Partition, active: dict[str, _ActiveWorker],
-                        root: Path, remaining_projection: int) -> tuple[int, int]:
+                        root: Path, remaining_projection: int,
+                        scaled: dict[tuple[str, int], int]) -> tuple[int, int]:
     free = shutil.disk_usage(root).free
     active_remaining = sum(
         max(0, entry.part["bytes"] - _stage_size(root, entry.part))
         for entry in active.values()
     )
     new_remaining = max(0, part["bytes"] - _stage_size(root, part))
-    required = (remaining_projection + RESERVE + SCRATCH_LIMIT * (len(active) + 1)
+    future_output = max(0, remaining_projection - _built_output_bytes(root, active, scaled))
+    required = (future_output + RESERVE + SCRATCH_LIMIT * (len(active) + 1)
                 + SAFETY_MARGIN + active_remaining + new_remaining)
     return free, required
 
 
 def _can_launch(part: metadata.Partition, active: dict[str, _ActiveWorker],
-                root: Path, remaining_projection: int) -> bool:
-    free, required = _launch_requirement(part, active, root, remaining_projection)
+                root: Path, remaining_projection: int,
+                scaled: dict[tuple[str, int], int]) -> bool:
+    free, required = _launch_requirement(
+        part, active, root, remaining_projection, scaled,
+    )
     return free >= required
 
 
@@ -917,7 +945,7 @@ def _download_parallel_locked(root: Path, inputs: Path | None, limit: int | None
                 if segment_path(root, part).exists():
                     pending.popleft()
                     continue
-                if not _can_launch(part, active, root, remaining_projection):
+                if not _can_launch(part, active, root, remaining_projection, scaled):
                     break
                 pending.popleft()
                 if log is not None:
@@ -928,7 +956,9 @@ def _download_parallel_locked(root: Path, inputs: Path | None, limit: int | None
                 changed = True
             if not active and pending:
                 part = pending[0]
-                free, required = _launch_requirement(part, active, root, remaining_projection)
+                free, required = _launch_requirement(
+                    part, active, root, remaining_projection, scaled,
+                )
                 raise OSError(
                     f"Paused before {part['name']}: need {required} bytes free including "
                     f"reserve, scratch, staging and safety margin, have {free}"
@@ -939,7 +969,10 @@ def _download_parallel_locked(root: Path, inputs: Path | None, limit: int | None
                     max(0, entry.part["bytes"] - _stage_size(root, entry.part))
                     for entry in active.values()
                 )
-                floor = (remaining_projection + RESERVE
+                future_output = max(
+                    0, remaining_projection - _built_output_bytes(root, active, scaled)
+                )
+                floor = (future_output + RESERVE
                          + SCRATCH_LIMIT * len(active) + SAFETY_MARGIN)
                 if free - active_remaining < floor:
                     victim = next(reversed(active.values()))

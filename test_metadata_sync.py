@@ -388,6 +388,19 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(capped, 1.0)
         self.assertEqual(empty, 1.0)
 
+    def test_build_output_bytes_counts_only_build_database(self):
+        part, _payload = self.fixture("aarecords_metadata", 0, 1)
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "catalog"
+        folder = root / f".{sync.segment_path(root, part).name}.build-test"
+        folder.mkdir(parents=True)
+        (folder / "build.db").write_bytes(b"x" * (1 << 20))
+        scratch = folder / ".compact-runs-test"
+        scratch.mkdir()
+        (scratch / "run.bin").write_bytes(b"x" * (2 << 20))
+        info = (folder / "build.db").stat()
+        expected = max(info.st_size, info.st_blocks * 512)
+        self.assertEqual(sync._part_build_bytes(root, part), expected)
+
     def test_cleanup_failure_is_reported_without_raising(self):
         part, _payload = self.fixture("aarecords", 0, 1)
         root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "catalog"
