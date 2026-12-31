@@ -215,10 +215,12 @@ peaked at 0.48 MiB, extrapolating to roughly 5.4 GiB at full shard scale
 before merge overhead. The first full shard, `aarecords__0` (5,303,492 rows,
 13.1 GiB compressed), completed under the 8 GiB scratch cap and published a
 1.50 GiB logical (1.52 GiB allocated) segment versus a 1.71 GiB forecast,
-11.3% smaller. With one shard installed, the remaining forecast is 244.3 GiB
-and check-space reported 323.4 GiB required against 349.8 GiB free, 26.4 GiB
-headroom including reserve, scratch and the 51.1 GiB staging allowance. The
-other 35 shards remain open.
+11.3% smaller. All 12 `aarecords` shards are now installed at 63,632,048 rows
+and 17.29 GiB allocated. Their per-shard SHA-256 prefixes and row counts
+match the pinned manifest and historical legacy receipt; sampled full-result
+title/author/year sets and exact identifier lookup matched the legacy search
+before the legacy worktree was retired. The 24 journals and metadata-only
+shards remain open.
 
 Production builds use zstd level 9 and 1024-key chunk frames, capped at
 4 MiB decoded, with a single large posting list split into ordered parts.

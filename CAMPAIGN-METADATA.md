@@ -1,12 +1,14 @@
 # Campaign: Metadata Completeness and Succinct Catalog
 
-Status: 30,000 core rows installed and qualified on December 30, 2026.
-A 360,000-row stratified shard sample qualifies the compact layout, and the
-direct streaming builder and resumable per-shard downloader are ready. One
-full raw shard, `aarecords__0` (5,303,492 rows), published at 1.52 GiB
-allocated versus a 1.71 GiB forecast; 35 shards remain. The owner cleared
-local processing, transfer and compute. [Density](CAMPAIGN.md) shares the
-storage work.
+Status: 12 of 36 full raw shards installed and verified on December 30, 2026.
+All 12 `aarecords` shards (63,632,048 rows, 17.29 GiB allocated) are installed
+as compact v3 segments; each per-shard checksum and row count matches the
+pinned manifest and legacy receipt, and offline search matched the legacy
+title/author/year result sets on sampled full-result queries plus exact
+identifier lookup. The legacy density worktree was retired after that
+verification. Journals and metadata-only shards remain, with four concurrent
+disk-admitted workers active. The owner cleared local processing, transfer
+and compute. [Density](CAMPAIGN.md) shares the storage work.
 Scope remains bibliographic metadata only, excluding payload acquisition,
 access-control bypass and retrieval or transport changes.
 
@@ -35,13 +37,15 @@ access-control bypass and retrieval or transport changes.
   one raw shard at a time with range-resumable downloads, retries transient
   failures, retains a completed stage across build failures, resumes
   completed segments and searches the installed catalog. `--workers N` adds
-  bounded concurrent shards with staged-byte admission and a live disk-floor
-  guard. The first full
-  shard, `aarecords__0` (5,303,492 rows), published a 1.50 GiB logical /
-  1.52 GiB allocated segment versus a 1.71 GiB forecast, under the 8 GiB
-  scratch cap; the remaining forecast is 244.3 GiB with 26.4 GiB admission
-  headroom reported at completion. Thirty-five shards, latency and full-shard
-  qualification remain before promotion.
+  bounded concurrent shards with staged-byte admission, a live disk-floor
+  guard and resumable interruption. The first full shard, `aarecords__0`
+  (5,303,492 rows), published a 1.50 GiB logical / 1.52 GiB allocated
+  segment versus a 1.71 GiB forecast under the 8 GiB scratch cap. All 12
+  `aarecords` shards (63,632,048 rows, 17.29 GiB allocated) are installed,
+  matched to the pinned manifest and legacy receipt, and search-parity
+  checked; the legacy worktree was then retired. Twenty-four journals and
+  metadata-only shards, latency and full-shard qualification remain before
+  promotion.
 - [Vertical slice](benchmarks/metadata-slice.json) and [usage](GUIDE.md#offline-metadata-slice)
   cover three independently sealed prefixes in the primary checkout. Replaying
   install verified every exact posting and preserved all three files. Fresh
@@ -52,11 +56,14 @@ access-control bypass and retrieval or transport changes.
 
 - [Source pins](metadata_source.json) reconcile all 36 original shards and
   334 projected parts. [Installed coverage](benchmarks/metadata-installed.json)
-  verifies the separate legacy books install. No full core shard is certified.
+  records the historical legacy books install, retired after the 12 compact
+  v3 `aarecords` shards verified against the same pinned rows and checksums.
 - [Field matrix, measurements and reproduction](benchmarks/metadata.md)
   and [paired sample](benchmarks/metadata-sample.json) cover all three families.
   Projection loses identifier claims. The earlier component sums
-  project to 371 GiB on a host with 238 GiB free. Keep the legacy catalog.
+  project to 371 GiB on a host with 238 GiB free. The legacy catalog was
+  retired after the 12 `aarecords` v3 segments verified coverage and search
+  parity.
 - M0–M1 remain open for full raw checksums and production row accounting;
   the stratified 10,000-per-shard sample and direct bounded builder are in
   place. M2–M3 need a promoted layout and differential, durability, latency

@@ -22,10 +22,12 @@ Make the largest practical local catalog fit on a laptop with very limited free 
 - [Direct full-shard metadata building](benchmarks/metadata.md#direct-full-shard-builder)
   streams pinned raw shards into schema v3 compact segments with bounded
   scratch and atomic publication. `metadata_sync.py` provides space
-  admission, one-shard-at-a-time staged download with range resume and
-  retries, build recovery, completed-segment resume and offline search. The
-  first full shard, `aarecords__0` (5,303,492 rows), published at 1.52 GiB
-  allocated versus a 1.71 GiB forecast; 35 shards remain.
+  admission, staged downloads with range resume, retries, build recovery,
+  completed-segment resume, `--workers` bounded concurrency, disk-floor
+  backpressure and offline search. All 12 `aarecords` shards (63,632,048
+  rows, 17.29 GiB allocated) are installed and verified against the pinned
+  manifest and search parity; the legacy books worktree was retired. The 24
+  journals and metadata-only shards remain.
 - The [installed metadata slice](benchmarks/metadata-slice.json) exercises
   publication, replay, offline search and disk admission on three 10k prefixes.
   The remaining crawl exceeds available space.
@@ -33,7 +35,9 @@ Make the largest practical local catalog fit on a laptop with very limited free 
 - The [metadata qualification](benchmarks/metadata.md) adds paired raw and
   Parquet measurements for the three collections. The [sample](benchmarks/metadata-sample.json)
   fails the size gate. [Installed coverage](benchmarks/metadata-installed.json)
-  remains the 12 legacy books shards.
+  records the 12 historical legacy books shards; that worktree was retired
+  after the 12 compact v3 `aarecords` segments verified coverage and search
+  parity.
 
 - P0 synthetic native-shard baseline is reproducible at 10k and 1M rows.
   [Measured evidence, scope and follow-ups](benchmarks/README.md) includes
