@@ -2,7 +2,7 @@
 
 Status: active. See the Execution checkpoint for current coverage, measured footprint and authority. Scope: a compact, offline bibliographic catalog and search engine for lawfully usable metadata, with open/public-domain and synthetic benchmark fixtures. This is not a full-text archive, content acquisition campaign, or retrieval/transport rewrite.
 
-Companion: [Metadata Completeness and Succinct Catalog](CAMPAIGN-METADATA.md) extends the corpus to all three bibliographic families and refines shared P2/P3 storage work and qualification criteria. Follow its source/field coverage contract and use one coordinated compact-format program; the existing measured checkpoint remains authoritative.
+Companion: [Metadata Completeness and Succinct Catalog](CAMPAIGN-METADATA.md) extends the corpus to all three bibliographic families and refines shared P2/P3 storage work and qualification criteria. [Metadata Continuity](CAMPAIGN-CONTINUITY.md) plans append-only overlays for independently maintained sources while preserving the February 2026 base. Follow its source/field coverage contract and use one coordinated compact-format program; the existing measured checkpoint remains authoritative.
 
 ## Mission
 

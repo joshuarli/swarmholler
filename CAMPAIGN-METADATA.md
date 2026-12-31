@@ -10,7 +10,8 @@ metadata-only shards are being ingested by disk-admitted workers; `__3` and
 `__4` are in progress from preserved staged files. The owner cleared local
 processing, transfer and compute. [Density](CAMPAIGN.md) shares the storage
 work; structural density findings retired fixed byte-per-row targets as
-engineering gates (see M3).
+engineering gates (see M3). [Metadata Continuity](CAMPAIGN-CONTINUITY.md)
+plans append-only updates after this base snapshot is preserved.
 Scope remains bibliographic metadata only, excluding payload acquisition,
 access-control bypass and retrieval or transport changes.
 
