@@ -1,8 +1,13 @@
+from contextlib import redirect_stdout
 import gzip
 import hashlib
+import http.client
 import io
 import json
 from pathlib import Path
+import signal
+import subprocess
+import sys
 import tempfile
 import types
 import unittest
@@ -219,6 +224,218 @@ class SyncTest(unittest.TestCase):
         self.assertEqual([call.args[0] for call in sleep.call_args_list], [5, 5])
         self.assertFalse(sync.staging_path(root, part).exists())
 
+
+
+
+    def test_graceful_signals_print_notice_and_exit_by_signal(self):
+        script = (
+            "import time\n"
+            "from metadata_sync import _graceful_signals\n"
+            "with _graceful_signals():\n"
+            "    print('ready', flush=True)\n"
+            "    time.sleep(60)\n"
+        )
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            with self.subTest(signal=sig):
+                process = subprocess.Popen(
+                    [sys.executable, "-c", script],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                    cwd=Path(__file__).resolve().parent,
+                )
+                try:
+                    assert process.stdout is not None
+                    assert process.stderr is not None
+                    self.assertEqual(process.stdout.readline().strip(), "ready")
+                    process.send_signal(sig)
+                    self.assertEqual(process.wait(timeout=10), -sig)
+                    notice = process.stderr.read()
+                    self.assertIn("interrupted", notice)
+                    self.assertIn("resume", notice)
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+                        process.wait()
+                    process.stdout.close()
+                    process.stderr.close()
+
+    def test_mid_flight_abort_keeps_stage_and_starts_no_followup(self):
+        script = (
+            "import sys, time\n"
+            "from pathlib import Path\n"
+            "import metadata_sync as sync\n"
+            "root = Path(sys.argv[1])\n"
+            "sync.status = lambda root: {'fits': True}\n"
+            "def slow(part, root, inputs, **kwargs):\n"
+            "    stage = sync.staging_path(root, part)\n"
+            "    stage.parent.mkdir(parents=True, exist_ok=True)\n"
+            "    stage.write_bytes(b'partial')\n"
+            "    print('STARTED', flush=True)\n"
+            "    time.sleep(60)\n"
+            "    return 0\n"
+            "sync.download_shard = slow\n"
+            "with sync._graceful_signals():\n"
+            "    sync.download(root=root, inputs=root.parent, limit=1, log=None)\n"
+            "    print('DONE', flush=True)\n"
+        )
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "catalog"
+        process = subprocess.Popen(
+            [sys.executable, "-c", script, str(root)],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            cwd=Path(__file__).resolve().parent,
+        )
+        try:
+            assert process.stdout is not None
+            assert process.stderr is not None
+            self.assertEqual(process.stdout.readline().strip(), "STARTED")
+            process.send_signal(signal.SIGINT)
+            self.assertEqual(process.wait(timeout=10), -signal.SIGINT)
+            self.assertEqual(process.stdout.read(), "")
+            notice = process.stderr.read()
+            self.assertIn("interrupted", notice)
+            self.assertIn("saved progress is kept", notice)
+            self.assertIn("resume", notice)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+            process.stdout.close()
+            process.stderr.close()
+        stage = root / ".downloads" / "aarecords__0.json.gz.part"
+        self.assertEqual(stage.read_bytes(), b"partial")
+        self.assertFalse((root / "aarecords__0.db").exists())
+        self.assertEqual(list(root.glob(".*.build-*")), [])
+
+    def test_second_signal_forces_default_exit(self):
+        script = (
+            "import time\n"
+            "from metadata_sync import _graceful_signals\n"
+            "with _graceful_signals():\n"
+            "    try:\n"
+            "        print('ready', flush=True)\n"
+            "        time.sleep(60)\n"
+            "    finally:\n"
+            "        print('CLEANING', flush=True)\n"
+            "        time.sleep(60)\n"
+        )
+        process = subprocess.Popen(
+            [sys.executable, "-c", script],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            cwd=Path(__file__).resolve().parent,
+        )
+        try:
+            assert process.stdout is not None
+            assert process.stderr is not None
+            self.assertEqual(process.stdout.readline().strip(), "ready")
+            process.send_signal(signal.SIGINT)
+            self.assertEqual(process.stdout.readline().strip(), "CLEANING")
+            process.send_signal(signal.SIGTERM)
+            self.assertEqual(process.wait(timeout=10), -signal.SIGTERM)
+            self.assertNotIn("Traceback", process.stderr.read())
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+            process.stdout.close()
+            process.stderr.close()
+
+    def test_download_help_documents_workers_and_interruption(self):
+        result = subprocess.run(
+            [sys.executable, str(Path(__file__).resolve().parent / "metadata_sync.py"),
+             "download", "--help"],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("--workers", result.stdout)
+        self.assertIn("Ctrl-C", result.stdout)
+        self.assertIn("second signal forces exit", result.stdout)
+        self.assertIn("130 for SIGINT", result.stdout)
+
+    def test_worker_reports_http_exception(self):
+        part, _payload = self.fixture("aarecords", 0, 1)
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "catalog"
+        argv = [
+            "--name", part["name"], "--collection", part["collection"],
+            "--rows", str(part["rows"]), "--bytes", str(part["bytes"]),
+            "--sha256", part["sha256"], "--parquet-parts", str(part["parquet_parts"]),
+            "--root", str(root), "--timeout", "30",
+        ]
+        output = io.StringIO()
+        with (
+            patch.object(sync, "download_shard",
+                         side_effect=http.client.HTTPException("boom")),
+            redirect_stdout(output),
+        ):
+            self.assertEqual(sync._worker_main(argv), 1)
+        fields = json.loads(output.getvalue())
+        self.assertEqual(fields["error"], "other")
+        self.assertEqual(fields["detail"], "HTTPException")
+        self.assertEqual(fields["message"], "boom")
+
+    def test_cleanup_failure_is_reported_without_raising(self):
+        part, _payload = self.fixture("aarecords", 0, 1)
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "catalog"
+        build = root / ".aarecords__0.db.build-stale"
+        build.mkdir(parents=True)
+        messages: list[str] = []
+        with patch.object(sync.shutil, "rmtree", side_effect=PermissionError("denied")):
+            sync._clear_part_builds(root, part, messages.append)
+        self.assertEqual(len(messages), 1)
+        self.assertIn("denied", messages[0])
+
+    def test_parallel_local_downloads_resume_and_limit(self):
+        family = "aarecords"
+        parts = [self.fixture(family, shard, count)[0]
+                 for shard, count in ((7, 24), (8, 25), (9, 26))]
+        payloads = [self.fixture(family, shard, count)[1]
+                    for shard, count in ((7, 24), (8, 25), (9, 26))]
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "catalog"
+        inputs = root.parent / "inputs"
+        for part, payload in zip(parts, payloads, strict=True):
+            path = inputs / family / part["name"]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(payload)
+        projected = {(family, shard): 1 << 20 for shard in (7, 8, 9)}
+        with (
+            patch.object(sync, "ordered_partitions", return_value=parts),
+            patch.object(sync, "projections", return_value=projected),
+        ):
+            completed = sync.download(root=root, inputs=inputs, workers=3,
+                                      max_segment_bytes=1 << 20, log=None)
+            self.assertEqual(completed, [part["name"] for part in parts])
+            self.assertEqual(sync.download(root=root, inputs=inputs, workers=3,
+                                           max_segment_bytes=1 << 20, log=None), [])
+            for part in parts:
+                self.assertTrue((root / part["name"].removesuffix(".json.gz")).with_suffix(".db").is_file())
+            self.assertEqual(len(sync.search("oclc:19", root=root)), 3)
+        root2 = Path(self.enterContext(tempfile.TemporaryDirectory())) / "catalog2"
+        with (
+            patch.object(sync, "ordered_partitions", return_value=parts),
+            patch.object(sync, "projections", return_value=projected),
+        ):
+            completed = sync.download(root=root2, inputs=inputs, workers=3, limit=2,
+                                      max_segment_bytes=1 << 20, log=None)
+            self.assertEqual(completed, [parts[0]["name"], parts[1]["name"]])
+            self.assertFalse((root2 / "aarecords__9.db").exists())
+
+    def test_parallel_worker_error_propagates(self):
+        family = "aarecords"
+        part_a, payload_a = self.fixture(family, 7, 10)
+        part_b, payload_b = self.fixture(family, 8, 10)
+        bad: Partition = {**part_b, "sha256": "0" * 64}
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "catalog"
+        inputs = root.parent / "inputs"
+        (inputs / family).mkdir(parents=True)
+        (inputs / part_a["name"]).write_bytes(payload_a)
+        (inputs / bad["name"]).write_bytes(payload_b)
+        projected = {(family, 7): 1 << 20, (family, 8): 1 << 20}
+        with (
+            patch.object(sync, "ordered_partitions", return_value=[part_a, bad]),
+            patch.object(sync, "projections", return_value=projected),
+        ):
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                sync.download(root=root, inputs=inputs, workers=2,
+                              max_segment_bytes=1 << 20, log=None)
+        self.assertFalse((root / "aarecords__8.db").exists())
 
     def test_partial_stage_survives_build_failure(self):
         part, payload = self.fixture("aarecords_metadata", 3, 10)

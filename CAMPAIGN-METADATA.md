@@ -34,7 +34,9 @@ access-control bypass and retrieval or transport changes.
   and atomic publication. `metadata_sync.py` checks projected space, stages
   one raw shard at a time with range-resumable downloads, retries transient
   failures, retains a completed stage across build failures, resumes
-  completed segments and searches the installed catalog. The first full
+  completed segments and searches the installed catalog. `--workers N` adds
+  bounded concurrent shards with staged-byte admission and a live disk-floor
+  guard. The first full
   shard, `aarecords__0` (5,303,492 rows), published a 1.50 GiB logical /
   1.52 GiB allocated segment versus a 1.71 GiB forecast, under the 8 GiB
   scratch cap; the remaining forecast is 244.3 GiB with 26.4 GiB admission

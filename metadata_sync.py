@@ -1,14 +1,20 @@
 """Stream-download and qualify the full February 2026 metadata catalog."""
 
-from collections.abc import Callable
-from contextlib import ExitStack, closing
+from collections import deque
+from collections.abc import Callable, Generator
+from contextlib import ExitStack, closing, contextmanager
+from dataclasses import dataclass
+from enum import Enum
 import argparse
 import fcntl
 import hashlib
 import http.client
 import json
+import os
 import shutil
+import signal
 import sqlite3
+import subprocess
 import sys
 import time
 import urllib.error
@@ -38,6 +44,18 @@ BYTE_LOG_INTERVAL = 1 << 30
 ROW_LOG_INTERVAL = 5_000_000
 RETRY_BASE_DELAY = 5
 RETRY_MAX_DELAY = 60
+POLL_INTERVAL = 0.5
+SAFETY_MARGIN = 2 << 30
+
+
+def _worker_count(value: str) -> int:
+    try:
+        count = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be an integer") from exc
+    if not 1 <= count <= 64:
+        raise argparse.ArgumentTypeError("must be between 1 and 64")
+    return count
 
 
 def _shard(part: metadata.Partition) -> int:
@@ -483,8 +501,6 @@ def _local_path(part: metadata.Partition, inputs: Path) -> Path:
 
 def _segment_cap(part: metadata.Partition, root: Path,
                  max_segment_bytes: int | None, remaining_stage: int = 0) -> int:
-    key = (part["collection"], _shard(part))
-    projected = projections()[key]
     free = shutil.disk_usage(root).free
     minimum_free = RESERVE + SCRATCH_LIMIT
     available = free - remaining_stage - minimum_free
@@ -492,8 +508,12 @@ def _segment_cap(part: metadata.Partition, root: Path,
         raise OSError(
             "Insufficient free space above metadata reserve, scratch and download staging allowance"
         )
-    default_cap = projected * 2 + (256 << 20)
-    cap = default_cap if max_segment_bytes is None else max_segment_bytes
+    if max_segment_bytes is None:
+        key = (part["collection"], _shard(part))
+        projected = projections()[key]
+        cap = projected * 2 + (256 << 20)
+    else:
+        cap = max_segment_bytes
     if cap <= 0:
         raise ValueError("Segment byte limit must be positive")
     return min(cap, available)
@@ -591,10 +611,337 @@ def _clear_staging(root: Path) -> None:
             shutil.rmtree(path)
 
 
+def _progress_callbacks(name: str, log: Callable[[str], None] | None
+                        ) -> tuple[Callable[[int], None], Callable[[int, int], None]]:
+    last_rows = 0
+
+    def row_progress(count: int) -> None:
+        nonlocal last_rows
+        if log is not None and count - last_rows >= ROW_LOG_INTERVAL:
+            last_rows = count
+            log(f"{name}: {count:,} rows")
+
+    def byte_progress(done: int, total: int) -> None:
+        if log is not None:
+            log(f"{name}: {done / 2**30:.1f}/{total / 2**30:.1f} GiB downloaded")
+
+    return row_progress, byte_progress
+
+
+@dataclass
+class _ActiveWorker:
+    part: metadata.Partition
+    process: subprocess.Popen[str]
+
+
+def _stage_size(root: Path, part: metadata.Partition) -> int:
+    stage = staging_path(root, part)
+    if not stage.exists():
+        return 0
+    return min(stage.stat().st_size, part["bytes"])
+
+
+def _clear_part_builds(root: Path, part: metadata.Partition,
+                       log: Callable[[str], None] | None = None) -> None:
+    report = log if log is not None else _default_log
+    destination = segment_path(root, part)
+    for path in root.glob(f".{destination.name}.build-*"):
+        if path.is_dir():
+            try:
+                shutil.rmtree(path)
+            except OSError as exc:
+                report(f"Warning: could not remove {path.name}: {exc}")
+
+
+def _stop_worker(process: subprocess.Popen[str]) -> None:
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+    if process.stdout is not None:
+        process.stdout.close()
+
+
+def _spawn_worker(part: metadata.Partition, root: Path, inputs: Path | None,
+                  timeout: int, max_segment_bytes: int | None,
+                  max_retries: int | None, logging: bool) -> subprocess.Popen[str]:
+    command = [
+        sys.executable, str(Path(__file__).resolve()), "__worker",
+        "--name", part["name"], "--collection", part["collection"],
+        "--rows", str(part["rows"]), "--bytes", str(part["bytes"]),
+        "--sha256", part["sha256"], "--parquet-parts", str(part["parquet_parts"]),
+        "--root", str(root), "--timeout", str(timeout),
+    ]
+    if inputs is not None:
+        command.extend(["--inputs", str(inputs)])
+    if max_segment_bytes is not None:
+        command.extend(["--max-segment-bytes", str(max_segment_bytes)])
+    if max_retries is not None:
+        command.extend(["--max-retries", str(max_retries)])
+    if logging:
+        command.append("--logging")
+    return subprocess.Popen(command, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+
+
+class _Terminated(BaseException):
+    def __init__(self, signum: int) -> None:
+        super().__init__(signum)
+        self.signum = signum
+
+
+@contextmanager
+def _graceful_signals(*, notice: bool = True) -> Generator[None]:
+    handled = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT, signal.SIGQUIT)
+    previous = {sig: signal.getsignal(sig) for sig in handled}
+
+    def handler(signum: int, _frame: object) -> None:
+        for sig in handled:
+            signal.signal(sig, signal.SIG_DFL)
+        raise _Terminated(signum)
+
+    for sig in handled:
+        signal.signal(sig, handler)
+    try:
+        yield
+    except _Terminated as exc:
+        if notice:
+            print(
+                "interrupted: saved progress is kept; rerun the same command to resume",
+                file=sys.stderr, flush=True,
+            )
+        for sig, disposition in previous.items():
+            signal.signal(sig, disposition)
+        signal.signal(exc.signum, signal.SIG_DFL)
+        os.kill(os.getpid(), exc.signum)
+    finally:
+        for sig, disposition in previous.items():
+            signal.signal(sig, disposition)
+
+
+class _WorkerErrorKind(Enum):
+    VALUE = "value"
+    EOF = "eof"
+    OTHER = "other"
+
+
+def _worker_main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="metadata_sync.py __worker", add_help=False)
+    parser.add_argument("--name", required=True)
+    parser.add_argument("--collection", required=True, choices=metadata.FAMILIES)
+    parser.add_argument("--rows", type=int, required=True)
+    parser.add_argument("--bytes", type=int, required=True)
+    parser.add_argument("--sha256", required=True)
+    parser.add_argument("--parquet-parts", type=int, required=True)
+    parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--inputs", type=Path)
+    parser.add_argument("--timeout", type=int, required=True)
+    parser.add_argument("--max-segment-bytes", type=int)
+    parser.add_argument("--max-retries", type=int)
+    parser.add_argument("--logging", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        part: metadata.Partition = {
+            "name": args.name,
+            "collection": args.collection,
+            "rows": args.rows,
+            "bytes": args.bytes,
+            "sha256": args.sha256,
+            "parquet_parts": args.parquet_parts,
+        }
+        if min(part["rows"], part["bytes"], part["parquet_parts"]) < 1:
+            raise ValueError("Metadata partition counts must be positive")
+        _shard(part)
+        log = _default_log if args.logging else None
+        row_progress, byte_progress = _progress_callbacks(part["name"], log)
+        count = download_shard(
+            part, args.root, args.inputs, timeout=args.timeout,
+            max_segment_bytes=args.max_segment_bytes,
+            max_retries=args.max_retries, row_progress=row_progress,
+            byte_progress=byte_progress, log=log,
+        )
+        print(json.dumps({"count": count}), flush=True)
+        return 0
+    except (OSError, ValueError, TypeError, EOFError, http.client.HTTPException,
+            sqlite3.Error) as exc:
+        if isinstance(exc, ValueError):
+            kind = _WorkerErrorKind.VALUE
+        elif isinstance(exc, EOFError):
+            kind = _WorkerErrorKind.EOF
+        else:
+            kind = _WorkerErrorKind.OTHER
+        print(json.dumps({
+            "error": kind.value,
+            "detail": type(exc).__name__,
+            "message": str(exc),
+        }), flush=True)
+        return 1
+
+
+def _parse_worker_result(
+    output: str,
+) -> tuple[_WorkerErrorKind | None, str, str, int | None]:
+    lines = [line for line in output.splitlines() if line.strip()]
+    if not lines:
+        return None, "", "", None
+    try:
+        fields = json_object(lines[-1].encode())
+    except (ValueError, TypeError):
+        return None, "", "", None
+    error = fields.get("error")
+    detail = fields.get("detail")
+    message = fields.get("message")
+    if isinstance(error, str) and isinstance(detail, str) and isinstance(message, str):
+        try:
+            kind = _WorkerErrorKind(error)
+        except ValueError:
+            return None, "", "", None
+        return kind, detail, message, None
+    count = fields.get("count")
+    if type(count) is int:
+        return None, "", "", count
+    return None, "", "", None
+
+
+def _worker_exception(name: str, kind: _WorkerErrorKind | None, detail: str,
+                      message: str, code: int) -> BaseException:
+    if kind is _WorkerErrorKind.VALUE:
+        return ValueError(f"{name}: {message}")
+    if kind is _WorkerErrorKind.EOF:
+        return EOFError(f"{name}: {message}")
+    if kind is _WorkerErrorKind.OTHER:
+        return OSError(f"{name}: {detail}: {message}")
+    if message:
+        return OSError(f"{name}: {message}")
+    return OSError(f"{name}: worker exited with code {code}")
+
+
+def _launch_requirement(part: metadata.Partition, active: dict[str, _ActiveWorker],
+                        root: Path, remaining_projection: int) -> tuple[int, int]:
+    free = shutil.disk_usage(root).free
+    active_remaining = sum(
+        max(0, entry.part["bytes"] - _stage_size(root, entry.part))
+        for entry in active.values()
+    )
+    new_remaining = max(0, part["bytes"] - _stage_size(root, part))
+    required = (remaining_projection + RESERVE + SCRATCH_LIMIT * (len(active) + 1)
+                + SAFETY_MARGIN + active_remaining + new_remaining)
+    return free, required
+
+
+def _can_launch(part: metadata.Partition, active: dict[str, _ActiveWorker],
+                root: Path, remaining_projection: int) -> bool:
+    free, required = _launch_requirement(part, active, root, remaining_projection)
+    return free >= required
+
+
+def _download_parallel_locked(root: Path, inputs: Path | None, limit: int | None,
+                              family: str | None, shard: int | None, timeout: int,
+                              max_segment_bytes: int | None, max_retries: int | None,
+                              workers: int, log: Callable[[str], None] | None) -> list[str]:
+    partitions = ordered_partitions()
+    projected = projections()
+    pending: deque[metadata.Partition] = deque()
+    for part in partitions:
+        if family is not None and part["collection"] != family:
+            continue
+        if shard is not None and _shard(part) != shard:
+            continue
+        destination = segment_path(root, part)
+        if destination.exists():
+            prefix = partition_prefix(part)
+            with closing(sqlite3.connect(destination.as_uri() + "?mode=ro", uri=True)) as db:
+                compact.header(db, prefix)
+            continue
+        pending.append(part)
+        if limit is not None and len(pending) >= limit:
+            break
+    if not pending:
+        return []
+    remaining_projection = sum(
+        projected[(part["collection"], _shard(part))]
+        for part in partitions
+        if not segment_path(root, part).exists()
+    )
+    queue_order = [part["name"] for part in pending]
+    active: dict[str, _ActiveWorker] = {}
+    completed: set[str] = set()
+    try:
+        while pending or active:
+            changed = False
+            for name, entry in list(active.items()):
+                code = entry.process.poll()
+                if code is None:
+                    continue
+                output = entry.process.stdout.read() if entry.process.stdout is not None else ""
+                if entry.process.stdout is not None:
+                    entry.process.stdout.close()
+                entry.process.wait()
+                del active[name]
+                kind, detail, message, count = _parse_worker_result(output)
+                if code != 0 or count is None or kind is not None:
+                    _clear_part_builds(root, entry.part, log)
+                    raise _worker_exception(name, kind, detail, message, code)
+                if count:
+                    completed.add(name)
+                    remaining_projection -= projected[(entry.part["collection"], _shard(entry.part))]
+                    if log is not None:
+                        log(f"Published {name} ({count:,} rows)")
+                changed = True
+            while pending and len(active) < workers:
+                part = pending[0]
+                if segment_path(root, part).exists():
+                    pending.popleft()
+                    continue
+                if not _can_launch(part, active, root, remaining_projection):
+                    break
+                pending.popleft()
+                if log is not None:
+                    log(f"Preparing {part['name']}")
+                process = _spawn_worker(part, root, inputs, timeout, max_segment_bytes,
+                                        max_retries, log is not None)
+                active[part["name"]] = _ActiveWorker(part, process)
+                changed = True
+            if not active and pending:
+                part = pending[0]
+                free, required = _launch_requirement(part, active, root, remaining_projection)
+                raise OSError(
+                    f"Paused before {part['name']}: need {required} bytes free including "
+                    f"reserve, scratch, staging and safety margin, have {free}"
+                )
+            if active:
+                free = shutil.disk_usage(root).free
+                active_remaining = sum(
+                    max(0, entry.part["bytes"] - _stage_size(root, entry.part))
+                    for entry in active.values()
+                )
+                floor = (remaining_projection + RESERVE
+                         + SCRATCH_LIMIT * len(active) + SAFETY_MARGIN)
+                if free - active_remaining < floor:
+                    victim = next(reversed(active.values()))
+                    if log is not None:
+                        log(f"Pausing {victim.part['name']} due to disk admission")
+                    _stop_worker(victim.process)
+                    _clear_part_builds(root, victim.part, log)
+                    del active[victim.part["name"]]
+                    pending.appendleft(victim.part)
+                    changed = True
+            if (pending or active) and not changed:
+                time.sleep(POLL_INTERVAL)
+    except BaseException:
+        for entry in list(active.values()):
+            _stop_worker(entry.process)
+            _clear_part_builds(root, entry.part, log)
+        raise
+    return [name for name in queue_order if name in completed]
+
+
 def download(*, root: Path = CATALOG, inputs: Path | None = None,
              limit: int | None = None, family: str | None = None, shard: int | None = None,
              timeout: int = 120, max_segment_bytes: int | None = None,
-             max_retries: int | None = None,
+             max_retries: int | None = None, workers: int = 1,
              log: Callable[[str], None] | None = _default_log) -> list[str]:
     if limit is not None and limit < 1:
         raise ValueError("Limit must be positive")
@@ -606,10 +953,17 @@ def download(*, root: Path = CATALOG, inputs: Path | None = None,
         raise ValueError("Timeout must be positive")
     if max_retries is not None and max_retries < 0:
         raise ValueError("Max retries must be nonnegative")
+    if workers < 1 or workers > 64:
+        raise ValueError("Workers must be between 1 and 64")
     root.mkdir(parents=True, exist_ok=True)
     with (root / ".sync.lock").open("a+") as lock:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         _clear_staging(root)
+        if workers > 1:
+            return _download_parallel_locked(
+                root, inputs, limit, family, shard, timeout, max_segment_bytes,
+                max_retries, workers, log,
+            )
         completed: list[str] = []
         for part in ordered_partitions():
             if family is not None and part["collection"] != family:
@@ -630,18 +984,7 @@ def download(*, root: Path = CATALOG, inputs: Path | None = None,
                 )
             if log is not None:
                 log(f"Preparing {part['name']}")
-            last_rows = 0
-
-            def row_progress(count: int, name: str = part["name"]) -> None:
-                nonlocal last_rows
-                if log is not None and count - last_rows >= ROW_LOG_INTERVAL:
-                    last_rows = count
-                    log(f"{name}: {count:,} rows")
-
-            def byte_progress(done: int, total: int, name: str = part["name"]) -> None:
-                if log is not None:
-                    log(f"{name}: {done / 2**30:.1f}/{total / 2**30:.1f} GiB downloaded")
-
+            row_progress, byte_progress = _progress_callbacks(part["name"], log)
             count = download_shard(
                 part, root, inputs, timeout=timeout,
                 max_segment_bytes=max_segment_bytes, max_retries=max_retries,
@@ -674,12 +1017,20 @@ def search(q: str = "", title: str = "", author: str = "", offset: int = 0, limi
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+    if len(sys.argv) >= 2 and sys.argv[1] == "__worker":
+        with _graceful_signals(notice=False):
+            worker_code = _worker_main(sys.argv[2:])
+        raise SystemExit(worker_code)
+    interrupt_help = (
+        "The first Ctrl-C or SIGTERM stops cleanly and keeps resumable staging; "
+        "a second signal forces exit. The process dies by the signal (130 for SIGINT)."
+    )
+    parser = argparse.ArgumentParser(description=__doc__, epilog=interrupt_help)
     actions = parser.add_subparsers(dest="action", required=True)
     for name in ("status", "check-space"):
         action = actions.add_parser(name)
         action.add_argument("--root", type=Path, default=CATALOG)
-    download_action = actions.add_parser("download")
+    download_action = actions.add_parser("download", epilog=interrupt_help)
     download_action.add_argument("--root", type=Path, default=CATALOG)
     download_action.add_argument("--inputs", type=Path)
     download_action.add_argument("--limit", type=int)
@@ -688,6 +1039,10 @@ if __name__ == "__main__":
     download_action.add_argument("--timeout", type=int, default=120)
     download_action.add_argument("--max-segment-bytes", type=int)
     download_action.add_argument("--max-retries", type=int)
+    download_action.add_argument(
+        "--workers", type=_worker_count, default=1,
+        help="Concurrent shard workers allowed by disk admission (default: 1)",
+    )
     search_action = actions.add_parser("search")
     search_action.add_argument("terms", nargs="*")
     search_action.add_argument("--title", default="")
@@ -697,20 +1052,22 @@ if __name__ == "__main__":
     search_action.add_argument("--root", type=Path, default=CATALOG)
     args = parser.parse_args()
     try:
-        if args.action in ("status", "check-space"):
-            report = status(args.root)
-            print(json.dumps(report, indent=2))
-            if args.action == "check-space":
-                raise SystemExit(int(not report["fits"]))
-        elif args.action == "download":
-            completed = download(root=args.root, inputs=args.inputs, limit=args.limit,
-                                 family=args.family, shard=args.shard, timeout=args.timeout,
-                                 max_segment_bytes=args.max_segment_bytes,
-                                 max_retries=args.max_retries)
-            print(json.dumps({"completed": completed}, indent=2))
-        else:
-            rows = search(" ".join(args.terms), args.title, args.author, args.offset,
-                          args.limit, root=args.root)
-            print(json.dumps(rows, ensure_ascii=False, indent=2))
-    except (OSError, ValueError, EOFError, sqlite3.Error) as exc:
+        with _graceful_signals():
+            if args.action in ("status", "check-space"):
+                report = status(args.root)
+                print(json.dumps(report, indent=2))
+                if args.action == "check-space":
+                    raise SystemExit(int(not report["fits"]))
+            elif args.action == "download":
+                completed = download(root=args.root, inputs=args.inputs, limit=args.limit,
+                                     family=args.family, shard=args.shard, timeout=args.timeout,
+                                     max_segment_bytes=args.max_segment_bytes,
+                                     max_retries=args.max_retries, workers=args.workers)
+                print(json.dumps({"completed": completed}, indent=2))
+            else:
+                rows = search(" ".join(args.terms), args.title, args.author, args.offset,
+                              args.limit, root=args.root)
+                print(json.dumps(rows, ensure_ascii=False, indent=2))
+    except (OSError, ValueError, EOFError, http.client.HTTPException,
+            sqlite3.Error) as exc:
         parser.exit(1, f"{parser.prog}: {exc}\n")
