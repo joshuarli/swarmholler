@@ -1,14 +1,14 @@
 # Campaign: Metadata Completeness and Succinct Catalog
 
-Status: 27 of 36 full raw shards installed as of December 31, 2026: all 12
+Status: 31 of 36 full raw shards installed as of January 1, 2027: all 12
 `aarecords` shards (63,632,048 rows, 17.29 GiB allocated), all 12
-`aarecords_journals` shards (95,689,475 rows, 25.82 GiB allocated), and 3
-`aarecords_metadata` shards (`__0`-`__2`, 342,116,831 rows). `aarecords`
+`aarecords_journals` shards (95,689,475 rows, 25.82 GiB allocated), and 7
+`aarecords_metadata` shards (`__0`-`__6`, 798,288,593 rows). `aarecords`
 coverage matches the pinned manifest and legacy receipt and passed sampled
-search parity before the legacy worktree was retired. The remaining nine
-metadata-only shards are being ingested by disk-admitted workers; `__3` and
-`__4` are in progress from preserved staged files. The owner cleared local
-processing, transfer and compute. [Density](CAMPAIGN.md) shares the storage
+search parity before the legacy worktree was retired. Five metadata-only
+shards remain; `__7` and `__8` are downloading and building under
+disk-admitted workers. The owner cleared local processing, transfer and
+compute. [Density](CAMPAIGN.md) shares the storage
 work; structural density findings retired fixed byte-per-row targets as
 engineering gates (see M3). [Metadata Continuity](CAMPAIGN-CONTINUITY.md)
 plans append-only updates after this base snapshot is preserved.
@@ -46,10 +46,10 @@ access-control bypass and retrieval or transport changes.
   segment versus a 1.71 GiB forecast under the 8 GiB scratch cap. All 12
   `aarecords` shards (63,632,048 rows, 17.29 GiB allocated) and all 12
   `aarecords_journals` shards (95,689,475 rows, 25.82 GiB allocated) are
-  installed; three metadata-only shards (342,116,831 rows) are installed.
-  Nine metadata-only shards remain. Full-scale search latency, durability,
-  disk accounting and remaining coverage checks are still required before
-  promotion.
+  installed; seven metadata-only shards (798,288,593 rows) are installed.
+  Five metadata-only shards remain; `__7` and `__8` are in progress.
+  Full-scale search latency, durability, disk accounting and remaining
+  coverage checks are still required before promotion.
 - [Structural density measurement](benchmarks/metadata-density.md) on pinned
   samples and two full metadata-only shards measured compact v3 at ~136.5
   B/row sample / ~137.0 B/row full shards, with postings already within ~4%
