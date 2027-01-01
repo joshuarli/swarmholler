@@ -433,6 +433,37 @@ class SyncTest(unittest.TestCase):
         finally:
             process.wait()
 
+    def test_active_requirement_measures_stage_before_free_space(self):
+        part, payload = self.fixture("aarecords_metadata", 0, 1)
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "catalog"
+        stage = sync.staging_path(root, part)
+        stage.parent.mkdir(parents=True)
+        stage.write_bytes(payload)
+        process = subprocess.Popen([sys.executable, "-c", "pass"], text=True)
+        try:
+            active = {part["name"]: sync._ActiveWorker(part, process)}
+            free = 1 + 2 + (1 << 20) + 1
+            with (
+                patch.object(sync, "SCRATCH_LIMIT", 1 << 20),
+                patch.object(sync, "RESERVE", 1),
+                patch.object(sync, "SAFETY_MARGIN", 2),
+            ):
+                def racing_disk_usage(_path: Path) -> types.SimpleNamespace:
+                    stage.unlink()
+                    return types.SimpleNamespace(free=free)
+
+                with patch.object(sync.shutil, "disk_usage", side_effect=racing_disk_usage):
+                    got_free, required = sync._active_requirement(
+                        root, active, remaining_projection=0,
+                        scaled={("aarecords_metadata", 0): 1 << 20},
+                    )
+            self.assertFalse(stage.exists())
+            self.assertEqual(got_free, free)
+            self.assertEqual(required, 1 + (1 << 20) + 2)
+            self.assertGreaterEqual(got_free, required)
+        finally:
+            process.wait()
+
     def test_cleanup_failure_is_reported_without_raising(self):
         part, _payload = self.fixture("aarecords", 0, 1)
         root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "catalog"

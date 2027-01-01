@@ -118,7 +118,9 @@ scratch and in-progress build output already on disk are credited rather than
 double-counted, and the projection is scaled from the measured size of
 installed segments plus a 2% buffer; small shards may fill several slots, while
 large shards that cannot fit together run sequentially. If free space approaches the reserve floor,
-the newest worker is paused and requeued with its staged prefix preserved. `--family` and `--shard` select a subset. If shards are already on disk, pass `--inputs PATH` with
+the newest worker is paused and requeued with its staged prefix preserved. Live floor measurements
+read active resource requirements before free space so a worker releasing its completed stage cannot
+create a false pause against stale free space. `--family` and `--shard` select a subset. If shards are already on disk, pass `--inputs PATH` with
 `COLLECTION/COLLECTION__SHARD.json.gz` or flat files; local inputs are
 verified and never deleted. `--max-segment-bytes` overrides the per-shard
 SQLite cap.

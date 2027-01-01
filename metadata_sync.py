@@ -893,19 +893,26 @@ def _worker_exception(name: str, kind: _WorkerErrorKind | None, detail: str,
     return OSError(f"{name}: worker exited with code {code}")
 
 
-def _launch_requirement(part: metadata.Partition, active: dict[str, _ActiveWorker],
-                        root: Path, remaining_projection: int,
+def _active_requirement(root: Path, active: dict[str, _ActiveWorker],
+                        remaining_projection: int,
                         scaled: dict[tuple[str, int], int]) -> tuple[int, int]:
-    free = shutil.disk_usage(root).free
     active_remaining = sum(
         max(0, entry.part["bytes"] - _stage_size(root, entry.part))
         for entry in active.values()
     )
-    new_remaining = max(0, part["bytes"] - _stage_size(root, part))
     future_output = max(0, remaining_projection - _built_output_bytes(root, active, scaled))
     required = (future_output + RESERVE + _remaining_scratch_bytes(root, active)
-                + SCRATCH_LIMIT + SAFETY_MARGIN + active_remaining + new_remaining)
+                + SAFETY_MARGIN + active_remaining)
+    free = shutil.disk_usage(root).free
     return free, required
+
+
+def _launch_requirement(part: metadata.Partition, active: dict[str, _ActiveWorker],
+                        root: Path, remaining_projection: int,
+                        scaled: dict[tuple[str, int], int]) -> tuple[int, int]:
+    free, required = _active_requirement(root, active, remaining_projection, scaled)
+    new_remaining = max(0, part["bytes"] - _stage_size(root, part))
+    return free, required + SCRATCH_LIMIT + new_remaining
 
 
 def _can_launch(part: metadata.Partition, active: dict[str, _ActiveWorker],
@@ -996,17 +1003,10 @@ def _download_parallel_locked(root: Path, inputs: Path | None, limit: int | None
                     f"reserve, scratch, staging and safety margin, have {free}"
                 )
             if active:
-                free = shutil.disk_usage(root).free
-                active_remaining = sum(
-                    max(0, entry.part["bytes"] - _stage_size(root, entry.part))
-                    for entry in active.values()
+                free, required = _active_requirement(
+                    root, active, remaining_projection, scaled,
                 )
-                future_output = max(
-                    0, remaining_projection - _built_output_bytes(root, active, scaled)
-                )
-                floor = (future_output + RESERVE
-                         + _remaining_scratch_bytes(root, active) + SAFETY_MARGIN)
-                if free - active_remaining < floor:
+                if free < required:
                     victim = next(reversed(active.values()))
                     if log is not None:
                         log(f"Pausing {victim.part['name']} due to disk admission")
