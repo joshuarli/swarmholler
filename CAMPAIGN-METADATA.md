@@ -1,12 +1,12 @@
 # Campaign: Metadata Completeness and Succinct Catalog
 
-Status: 31 of 36 full raw shards installed as of January 1, 2027: all 12
+Status: 33 of 36 full raw shards installed as of January 1, 2027: all 12
 `aarecords` shards (63,632,048 rows, 17.29 GiB allocated), all 12
-`aarecords_journals` shards (95,689,475 rows, 25.82 GiB allocated), and 7
-`aarecords_metadata` shards (`__0`-`__6`, 798,288,593 rows). `aarecords`
+`aarecords_journals` shards (95,689,475 rows, 25.82 GiB allocated), and 9
+`aarecords_metadata` shards (`__0`-`__8`, 1,026,370,988 rows). `aarecords`
 coverage matches the pinned manifest and legacy receipt and passed sampled
-search parity before the legacy worktree was retired. Five metadata-only
-shards remain; `__7` and `__8` are downloading and building under
+search parity before the legacy worktree was retired. Three metadata-only
+shards remain; `__9` and `__10` are downloading and building under
 disk-admitted workers. The owner cleared local processing, transfer and
 compute. [Density](CAMPAIGN.md) shares the storage
 work; structural density findings retired fixed byte-per-row targets as
@@ -46,8 +46,8 @@ access-control bypass and retrieval or transport changes.
   segment versus a 1.71 GiB forecast under the 8 GiB scratch cap. All 12
   `aarecords` shards (63,632,048 rows, 17.29 GiB allocated) and all 12
   `aarecords_journals` shards (95,689,475 rows, 25.82 GiB allocated) are
-  installed; seven metadata-only shards (798,288,593 rows) are installed.
-  Five metadata-only shards remain; `__7` and `__8` are in progress.
+  installed; nine metadata-only shards (1,026,370,988 rows) are installed.
+  Three metadata-only shards remain; `__9` and `__10` are in progress.
   Full-scale search latency, durability, disk accounting and remaining
   coverage checks are still required before promotion.
 - [Structural density measurement](benchmarks/metadata-density.md) on pinned
