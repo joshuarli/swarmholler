@@ -408,10 +408,6 @@ class SyncTest(unittest.TestCase):
         process = subprocess.Popen([sys.executable, "-c", "pass"], text=True)
         try:
             active = {part["name"]: sync._ActiveWorker(part, process)}
-            self.assertEqual(
-                sync._built_output_bytes(root, active, scaled),
-                min(expected, 1 << 20),
-            )
             with (
                 patch.object(sync, "SCRATCH_LIMIT", 4 << 20),
                 patch.object(sync, "RESERVE", 1),
@@ -419,6 +415,10 @@ class SyncTest(unittest.TestCase):
                 patch.object(sync.shutil, "disk_usage",
                              return_value=types.SimpleNamespace(free=100 << 20)),
             ):
+                staging, scratch, built = sync._active_demand(root, active, scaled)
+                self.assertEqual(staging, part["bytes"])
+                self.assertEqual(scratch, (4 << 20) - expected_scratch)
+                self.assertEqual(built, min(expected, 1 << 20))
                 _free, required = sync._launch_requirement(
                     part, active, root, remaining_projection=10 << 20, scaled=scaled,
                 )
@@ -429,7 +429,8 @@ class SyncTest(unittest.TestCase):
             )
             (folder / "build.db").unlink()
             sync.segment_path(root, part).write_bytes(b"x")
-            self.assertEqual(sync._built_output_bytes(root, active, scaled), 1 << 20)
+            staging, scratch, built = sync._active_demand(root, active, scaled)
+            self.assertEqual((staging, scratch, built), (0, 0, 1 << 20))
         finally:
             process.wait()
 
@@ -460,6 +461,34 @@ class SyncTest(unittest.TestCase):
             self.assertFalse(stage.exists())
             self.assertEqual(got_free, free)
             self.assertEqual(required, 1 + (1 << 20) + 2)
+            self.assertGreaterEqual(got_free, required)
+        finally:
+            process.wait()
+
+    def test_published_segment_releases_active_stage_and_scratch_requirement(self):
+        part, payload = self.fixture("aarecords_metadata", 0, 1)
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "catalog"
+        stage = sync.staging_path(root, part)
+        stage.parent.mkdir(parents=True)
+        stage.write_bytes(b"partial")
+        sync.segment_path(root, part).write_bytes(b"published")
+        process = subprocess.Popen([sys.executable, "-c", "pass"], text=True)
+        try:
+            active = {part["name"]: sync._ActiveWorker(part, process)}
+            free = 3
+            with (
+                patch.object(sync, "SCRATCH_LIMIT", 1 << 20),
+                patch.object(sync, "RESERVE", 1),
+                patch.object(sync, "SAFETY_MARGIN", 2),
+                patch.object(sync.shutil, "disk_usage",
+                             return_value=types.SimpleNamespace(free=free)),
+            ):
+                got_free, required = sync._active_requirement(
+                    root, active, remaining_projection=0,
+                    scaled={("aarecords_metadata", 0): 1 << 20},
+                )
+            self.assertEqual(got_free, free)
+            self.assertEqual(required, 1 + 2)
             self.assertGreaterEqual(got_free, required)
         finally:
             process.wait()

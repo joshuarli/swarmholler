@@ -692,28 +692,23 @@ def _part_scratch_bytes(root: Path, part: metadata.Partition) -> int:
     return total
 
 
-def _remaining_scratch_bytes(root: Path, active: dict[str, "_ActiveWorker"]) -> int:
-    total = 0
-    for entry in active.values():
-        used = min(_part_scratch_bytes(root, entry.part), SCRATCH_LIMIT)
-        total += SCRATCH_LIMIT - used
-    return total
-
-
-def _built_output_bytes(root: Path, active: dict[str, "_ActiveWorker"],
-                        scaled: dict[tuple[str, int], int]) -> int:
-    total = 0
+def _active_demand(root: Path, active: dict[str, _ActiveWorker],
+                   scaled: dict[tuple[str, int], int]) -> tuple[int, int, int]:
+    staging = 0
+    scratch = 0
+    built = 0
     for entry in active.values():
         key = (entry.part["collection"], _shard(entry.part))
-        destination = segment_path(root, entry.part)
-        try:
-            info = destination.stat()
-        except FileNotFoundError:
-            total += min(_part_build_bytes(root, entry.part), scaled[key])
+        remaining = max(0, entry.part["bytes"] - _stage_size(root, entry.part))
+        used = min(_part_scratch_bytes(root, entry.part), SCRATCH_LIMIT)
+        build_bytes = _part_build_bytes(root, entry.part)
+        if segment_path(root, entry.part).is_file():
+            built += scaled[key]
             continue
-        if S_ISREG(info.st_mode):
-            total += scaled[key]
-    return total
+        staging += remaining
+        scratch += SCRATCH_LIMIT - used
+        built += min(build_bytes, scaled[key])
+    return staging, scratch, built
 
 
 def _clear_part_builds(root: Path, part: metadata.Partition,
@@ -896,12 +891,9 @@ def _worker_exception(name: str, kind: _WorkerErrorKind | None, detail: str,
 def _active_requirement(root: Path, active: dict[str, _ActiveWorker],
                         remaining_projection: int,
                         scaled: dict[tuple[str, int], int]) -> tuple[int, int]:
-    active_remaining = sum(
-        max(0, entry.part["bytes"] - _stage_size(root, entry.part))
-        for entry in active.values()
-    )
-    future_output = max(0, remaining_projection - _built_output_bytes(root, active, scaled))
-    required = (future_output + RESERVE + _remaining_scratch_bytes(root, active)
+    active_remaining, scratch_remaining, built = _active_demand(root, active, scaled)
+    future_output = max(0, remaining_projection - built)
+    required = (future_output + RESERVE + scratch_remaining
                 + SAFETY_MARGIN + active_remaining)
     free = shutil.disk_usage(root).free
     return free, required
