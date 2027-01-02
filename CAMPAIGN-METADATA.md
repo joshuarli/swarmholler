@@ -1,13 +1,13 @@
 # Campaign: Metadata Completeness and Succinct Catalog
 
-Status: 35 of 36 full raw shards installed as of January 1, 2027: all 12
+Status: 36 of 36 full raw shards installed as of January 2, 2027: all 12
 `aarecords` shards (63,632,048 rows, 17.29 GiB allocated), all 12
-`aarecords_journals` shards (95,689,475 rows, 25.82 GiB allocated), and 11
-`aarecords_metadata` shards (`__0`-`__10`, 1,254,444,922 rows). `aarecords`
+`aarecords_journals` shards (95,689,475 rows, 25.82 GiB allocated), and all
+12 `aarecords_metadata` shards (`__0`-`__11`, 1,368,490,969 rows), totaling
+1,527,812,492 rows. `aarecords`
 coverage matches the pinned manifest and legacy receipt and passed sampled
-search parity before the legacy worktree was retired. One metadata-only
-shard remains; `__11` is downloading and building under a disk-admitted
-worker. The owner cleared local processing, transfer and
+search parity before the legacy worktree was retired. Every metadata-only
+shard is installed and the pinned manifest is complete. The owner cleared local processing, transfer and
 compute. [Density](CAMPAIGN.md) shares the storage
 work; structural density findings retired fixed byte-per-row targets as
 engineering gates (see M3). [Metadata Continuity](CAMPAIGN-CONTINUITY.md)
@@ -46,8 +46,8 @@ access-control bypass and retrieval or transport changes.
   segment versus a 1.71 GiB forecast under the 8 GiB scratch cap. All 12
   `aarecords` shards (63,632,048 rows, 17.29 GiB allocated) and all 12
   `aarecords_journals` shards (95,689,475 rows, 25.82 GiB allocated) are
-  installed; eleven metadata-only shards (1,254,444,922 rows) are installed.
-  One metadata-only shard remains; `__11` is in progress.
+  installed; all twelve metadata-only shards (1,368,490,969 rows) are
+  installed. All 36 shards are complete (1,527,812,492 rows).
   Full-scale search latency, durability, disk accounting and remaining
   coverage checks are still required before promotion.
 - [Structural density measurement](benchmarks/metadata-density.md) on pinned

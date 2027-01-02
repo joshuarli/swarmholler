@@ -26,9 +26,9 @@ Make the largest practical local catalog fit on a laptop with very limited free 
   completed-segment resume, `--workers` bounded concurrency, disk-floor
   backpressure and offline search. All 12 `aarecords` shards (63,632,048
   rows, 17.29 GiB allocated), all 12 `aarecords_journals` shards (95,689,475
-  rows, 25.82 GiB allocated), and 11 `aarecords_metadata` shards (1,254,444,922
-  rows) are installed as compact v3 segments; one metadata-only shard
-  remains, with `__11` in progress. `aarecords` coverage matches the pinned manifest and legacy receipt,
+  rows, 25.82 GiB allocated), and all 12 `aarecords_metadata` shards
+  (1,368,490,969 rows) are installed as compact v3 segments; all 36 shards
+  are complete (1,527,812,492 rows). `aarecords` coverage matches the pinned manifest and legacy receipt,
   and sampled search parity passed before the legacy books worktree was
   retired.
 - [Structural density measurement](benchmarks/metadata-density.md) measured
